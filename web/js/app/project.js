@@ -5,7 +5,7 @@ const layout = window.SongcutLayout;
 const vinylTheme = window.SongcutVinylTheme;
 const hydrogenTheme = window.SongcutHydrogenTheme;
 
-export const THEMES = ["flow-player", "vinyl-player", "hydrogen-player", "center-record"];
+export const THEMES = ["flow-player", "vinyl-player", "hydrogen-player", "center-record", "immersive-lyrics", "turntable-player"];
 export const DEFAULT_THEME = "flow-player";
 
 export function blankProject() {

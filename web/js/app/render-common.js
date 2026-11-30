@@ -22,7 +22,9 @@ export const PALETTES = {
   "vinyl-player": VINYL,
   "hydrogen-player": { ...VINYL, coverStart: "#14283b", coverMiddle: "#293d4c", coverEnd: "#594636",
     coverBorder: "rgba(239,241,243,.3)", coverText: "#eff1f3" },
-  "center-record": VINYL
+  "center-record": VINYL,
+  "immersive-lyrics": VINYL,
+  "turntable-player": VINYL
 };
 
 export function themeColors() {

@@ -10,7 +10,7 @@ export const coverFrame = { x: 92, y: 145, size: 643 };
 
 const ids = [
   "project-import", "project-save", "export-png", "export-video", "shutdown-studio", "theme-select",
-  "center-record-controls", "center-record-speed", "center-record-speed-value", "media-input",
+  "center-record-controls", "center-record-title", "center-record-speed", "center-record-speed-value", "media-input",
   "hydrogen-background-controls", "hydrogen-appearance", "hydrogen-brightness", "hydrogen-brightness-value",
   "hydrogen-gradient-strength", "hydrogen-gradient-strength-value",
   "video-input", "video-name", "cover-input", "media-name", "cover-name", "song-title", "song-artist",
@@ -26,7 +26,7 @@ const ids = [
   "flow-background-controls", "flow-bg-input", "flow-bg-blur", "flow-bg-blur-value", "flow-bg-blur-target", "flow-bg-remove", "flow-bg-status",
   "vinyl-motion-input", "vinyl-motion-blur", "vinyl-motion-blur-value", "vinyl-motion-remove", "vinyl-motion-status",
   "translation-text", "translation-import", "translation-file", "translation-result",
-  "export-hint", "layout-export-note", "shutdown-screen", "layout-toolbar-hint", "layout-edit"
+  "export-hint", "layout-export-note", "shutdown-screen", "layout-toolbar-hint", "layout-edit", "canvas-eyebrow"
 ];
 
 /** el["some-id"] -> element. Missing ids fail loudly at start-up instead of later. */

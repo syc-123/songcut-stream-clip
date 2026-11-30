@@ -126,6 +126,18 @@ class SmokeTests(unittest.TestCase):
                     page.click("#export-video")
                 download_info.value.save_as(folder / "video.mp4")
                 self.assertGreater((folder / "video.mp4").stat().st_size, 10_000)
+
+                # 9:16 portrait themes: the canvas turns tall and the same button exports them.
+                for theme in ("turntable-player", "immersive-lyrics"):
+                    page.select_option("#theme-select", theme)
+                    self.assertEqual(page.evaluate("[preview.width, preview.height]"), [1080, 1920])
+                    self.assertEqual(page.evaluate("document.body.dataset.orientation"), "portrait")
+                with page.expect_download(timeout=120_000) as download_info:
+                    page.click("#export-video")
+                download_info.value.save_as(folder / "portrait.mp4")
+                self.assertGreater((folder / "portrait.mp4").stat().st_size, 10_000)
+                page.select_option("#theme-select", "flow-player")
+                self.assertEqual(page.evaluate("[preview.width, preview.height]"), [1920, 1080])
                 browser.close()
         finally:
             instance.shutdown()

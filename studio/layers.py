@@ -8,15 +8,18 @@ from functools import lru_cache
 from pathlib import Path
 import base64, io, json, math, re
 from PIL import Image, ImageDraw, ImageColor, ImageOps, ImageFilter, ImageEnhance
-from .common import (PALETTES, family_font, font, label, cover_image, placeholder_art, theme_of,
-                     vinyl_seconds_per_turn)
-from . import hydrogen, center_record
+from .common import (PALETTES, canvas_size, decode_image, family_font, fit_text, font, label, cover_image,
+                     placeholder_art, theme_of, vinyl_seconds_per_turn)
+from . import hydrogen, center_record, portrait
 from .hydrogen import _text, _corner, wrap_text
 
 WIDTH, HEIGHT = 1920, 1080
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / 'web' / 'layout-schema.json'
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding='utf-8-sig'))['themes']
 SCHEMA['center-record'] = {key:{'x':0,'y':0,'width':WIDTH,'height':HEIGHT} for key in ('cover','arm','info','lyrics','progress')}
+# Portrait themes have no free layout: every element covers the 1080x1920 canvas.
+for _theme, _keys in portrait.GROUPS.items():
+    SCHEMA[_theme] = {key: {'x': 0, 'y': 0, 'width': portrait.WIDTH, 'height': portrait.HEIGHT} for key in _keys}
 
 def finite(value, default, low, high):
     try:
@@ -90,7 +93,7 @@ def group_size(project, key, text, layout=None):
     return (layout or normalize_layout(project))[key].get('sizes', {}).get(text, spec.get('texts', {}).get(text, {}).get('size', 16))
 
 def transform_layer(layer, bounds, transform):
-    result = Image.new('RGBA', (WIDTH, HEIGHT))
+    result = Image.new('RGBA', layer.size)
     if not transform['visible']: return result
     box = layer.getchannel('A').getbbox()
     if not box: return result
@@ -185,12 +188,21 @@ class LayoutRenderer:
         self.layout=normalize_layout(project)
         self.colors=PALETTES[self.theme]
         self.artwork=cover_image(project.get('coverData',''),project.get('coverTransform')) or placeholder_art(self.theme)
+        self.size=canvas_size(self.theme)
         self.background=self._make_background()
-        prefix={'flow-player':'flow','vinyl-player':'vinyl','hydrogen-player':'hydrogen','center-record':'center'}[self.theme]
         # Lyrics and progress are rendered by ASS; every other element is a still painter.
+        if portrait.is_portrait(self.theme):
+            text_font=lambda size, bold=False: family_font(portrait.SANS, size, bold, 'sans')
+            self.painters={key:(lambda seconds=0, key=key: portrait.paint(self.theme, key, project, self.artwork,
+                                                                          text_font, label, fit_text))
+                           for key in self.layout if key not in ('lyrics','progress')}
+            return
+        prefix={'flow-player':'flow','vinyl-player':'vinyl','hydrogen-player':'hydrogen','center-record':'center'}[self.theme]
         self.painters={key:getattr(self,'_paint_'+prefix+'_'+key) for key in self.layout if key not in ('lyrics','progress')}
 
     def _make_background(self):
+        if portrait.is_portrait(self.theme):
+            return portrait.background(self.theme, self.project, self.use_video, decode_image(self.project.get('coverData','')))
         if self.theme=='center-record':
             stops=center_record.colors(self.project);small=Image.new('RGBA',(1,270))
             for y in range(270):
@@ -359,6 +371,8 @@ class LayoutRenderer:
         """Static part of the progress element; the moving bar and times come from ASS."""
         if self.theme == 'flow-player':
             return self._flow_progress_static()
+        if portrait.is_portrait(self.theme):
+            return portrait.progress_layer(self.theme)
         image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
         if self.theme == 'vinyl-player':
             draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))

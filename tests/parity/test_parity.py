@@ -10,7 +10,7 @@ How it works
   2. window.SongcutStudio.render(project, t) returns the canvas as PNG.
   3. Export the same project with the real pipeline (studio.export.render_job)
      on a silent audio track and grab the frame at t with FFmpeg.
-  4. Downscale both to 480x270 and compare the mean colour difference in each
+  4. Downscale both to 480x270 (270x480 for 9:16 themes) and compare the mean colour difference in each
      layout region (cover, info, lyrics, ...). Text antialiasing and font hinting
      differ between Chrome and libass/Pillow, so small differences are expected;
      moved, missing or recoloured elements are not.
@@ -68,6 +68,13 @@ REGIONS = {
     "center-record": {"record": (700, 150, 520, 520), "arm": (930, 15, 200, 280), "info": (460, 700, 1000, 110),
                       "lyrics": (260, 840, 1400, 120), "background": (0, 0, 400, 1080)},
 }
+# Portrait themes are 1080x1920.
+REGIONS["immersive-lyrics"] = {"cover": (86, 120, 190, 190), "info": (316, 140, 678, 130),
+                               "lyrics": (86, 380, 908, 1040), "progress": (86, 1530, 908, 90),
+                               "controls": (220, 1680, 640, 130)}
+REGIONS["turntable-player"] = {"deck": (83, 130, 914, 880), "label": (360, 387, 360, 360), "info": (83, 1110, 914, 170),
+                               "lyrics": (83, 1330, 914, 140), "progress": (83, 1590, 914, 100),
+                               "controls": (240, 1690, 600, 200)}
 # Moments to compare: a still line, the middle of a 0.3 s transition, and later.
 MOMENTS = (0.3, 0.72, 1.6)
 
@@ -95,6 +102,9 @@ def projects():
                               "coverData": cover, "visualSource": "cover", "lyrics": LYRICS, "lyricDisplay": "scroll"}
     yield "center-record", {"theme": "center-record", "title": "测试歌曲", "artist": "主播",
                             "coverData": cover, "visualSource": "cover", "lyrics": LYRICS}
+    for theme in ("immersive-lyrics", "turntable-player"):
+        yield theme, {"theme": theme, "title": "测试歌曲", "artist": "主播",
+                      "coverData": cover, "visualSource": "cover", "lyrics": LYRICS}
 
 
 def silent_audio(folder: Path) -> Path:
@@ -116,7 +126,8 @@ def export_frames(project: dict, folder: Path, moments) -> list[Image.Image]:
 
 def region_difference(a: Image.Image, b: Image.Image, box) -> float:
     x, y, w, h = (round(v / SCALE) for v in box)
-    small = lambda image: image.resize((1920 // SCALE, 1080 // SCALE), Image.Resampling.BOX).crop((x, y, x + w, y + h))
+    size = (a.width // SCALE, a.height // SCALE)   # 1920x1080 or 1080x1920 (portrait)
+    small = lambda image: image.resize(size, Image.Resampling.BOX).crop((x, y, x + w, y + h))
     return sum(ImageStat.Stat(ImageChops.difference(small(a), small(b))).mean) / 3
 
 

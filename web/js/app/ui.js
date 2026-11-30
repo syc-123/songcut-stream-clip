@@ -17,7 +17,9 @@ const THEME_CHROME = {
   "flow-player": ["#281e27", "#e0d3d4"],
   "vinyl-player": ["#193654", "#b7d0e8"],
   "hydrogen-player": ["#202c38", "#c4ced5"],
-  "center-record": ["#193654", "#c4ced5"]
+  "center-record": ["#193654", "#c4ced5"],
+  "immersive-lyrics": ["#2a2422", "#d8cdc8"],
+  "turntable-player": ["#2a2a2c", "#d6d6d6"]
 };
 
 export function status(message, error = false) {
@@ -29,16 +31,22 @@ export function updateThemeControls() {
   const project = state.project;
   const theme = project.theme;
   document.body.dataset.theme = theme;
+  document.body.dataset.orientation = window.SongcutPortrait.isPortrait(theme) ? "portrait" : "landscape";
   el["theme-select"].value = theme;
   el["flow-background-controls"].classList.toggle("hidden", theme !== "flow-player");
   updateFlowBlurControl();
-  el["center-record-controls"].classList.toggle("hidden", theme !== "center-record");
+  // Record speed: 居中唱片 and 唱机 share the setting with 黑胶歌词.
+  el["center-record-controls"].classList.toggle("hidden", !["center-record", "turntable-player"].includes(theme));
+  el["center-record-title"].textContent = theme === "turntable-player" ? "唱机" : "居中唱片";
   el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
   el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+  const portrait = window.SongcutPortrait.isPortrait(theme);
+  el["canvas-eyebrow"].textContent = portrait ? "LIVE CANVAS / 9:16 竖屏" : "LIVE CANVAS / 16:9";
   const layoutSupported = Object.keys(window.SongcutLayout.groups(theme)).length > 0;
+  const themeName = el["theme-select"].selectedOptions[0]?.textContent || "当前";
   el["layout-toolbar-hint"].textContent = layoutSupported
     ? "点“编辑排版”后，可拖动画面元素、拖右下角等比缩放"
-    : "“居中唱片”主题不支持自由排版；流光播放器、黑胶歌词、氢音播放器可以编辑。";
+    : `“${themeName}”主题不支持自由排版；流光播放器、黑胶歌词、氢音播放器可以编辑。`;
   el["layout-edit"].title = layoutSupported ? "进入 / 退出排版编辑" : "当前主题不支持自由排版";
   const chrome = THEME_CHROME[theme] || THEME_CHROME["flow-player"];
   document.querySelector('meta[name="theme-color"]').content = chrome[0];
@@ -118,7 +126,7 @@ export function updateVisualControls() {
   el["video-reset"].disabled = !adjustable;
   el["video-zoom"].value = String(transform.scale);
   el["video-zoom-value"].textContent = Math.round(transform.scale * 100) + "%";
-  const frameName = ["vinyl-player", "center-record"].includes(project.theme) ? "唱片中央的圆形画面" : "预览中的方形画面";
+  const frameName = ["vinyl-player", "center-record", "turntable-player"].includes(project.theme) ? "唱片中央的圆形画面" : "预览中的方形画面";
   el["visual-help"].textContent = adjustable
     ? `在${frameName}按住拖动；图片刚好铺满时，先放大到 100% 以上再拖动。用滑杆或鼠标滚轮缩放。`
     : `导入视频或封面后，可在${frameName}上拖动，并用滑杆或鼠标滚轮缩放。`;

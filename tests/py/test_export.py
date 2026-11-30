@@ -11,7 +11,8 @@ from PIL import Image, ImageChops, ImageStat
 from helpers import FFMPEG, FFPROBE, LYRICS, frame_at, make_media, split_cover, transparent_cover
 from studio.export import build_assets, build_command, export_fps, render_job
 
-THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record", "immersive-lyrics", "turntable-player")
+PORTRAIT = ("immersive-lyrics", "turntable-player")
 PLACEMENT = {"dx": -250, "dy": 0, "dw": 1143, "dh": 643}
 
 
@@ -150,7 +151,8 @@ class EndToEndTests(unittest.TestCase):
                         output = self.render(root, f"{theme}-{use_video}", project, use_video)
                         streams = self.probe(output)
                         video = next(s for s in streams if s["codec_type"] == "video")
-                        self.assertEqual((video["width"], video["height"]), (1920, 1080))
+                        self.assertEqual((video["width"], video["height"]),
+                                         (1080, 1920) if theme in PORTRAIT else (1920, 1080))
                         self.assertEqual(video["r_frame_rate"], "60/1" if use_video else "30/1")
                         self.assertTrue(any(s["codec_type"] == "audio" for s in streams))
 
@@ -189,6 +191,15 @@ class EndToEndTests(unittest.TestCase):
             background = make_media(root / "bg", video=True, duration=.5)
             output = self.render(root, "bg-flow", {"theme": "flow-player", "lyrics": LYRICS}, False, background)
             self.assertEqual(frame_at(output, .3).size, (1920, 1080))
+
+    def test_immersive_word_fill_moves_over_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lyrics = [{"time": "00:00.00", "text": "一二三四五六七八", "translation": ""}]
+            output = self.render(Path(folder), "fill", {"theme": "immersive-lyrics", "lyrics": lyrics}, False)
+            box = (86, 480, 994, 640)   # the current line sits at the focus row
+            early, late = frame_at(output, .15).crop(box), frame_at(output, .85).crop(box)
+            bright = lambda image: sum(1 for value in image.convert("L").getdata() if value > 200)
+            self.assertGreater(bright(late), bright(early) + 300, "more of the line is white later")
 
 
 if __name__ == "__main__":

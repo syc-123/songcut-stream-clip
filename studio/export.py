@@ -17,11 +17,10 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from .ass import write_alpha_ass, write_ass
-from .common import font_face, theme_of, vinyl_seconds_per_turn
+from .common import canvas_size, font_face, theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
 from .layers import SCHEMA, LayoutRenderer, ambient_blur, clip_to_box, group_box, normalize_layout, transform_layer
 
-WIDTH, HEIGHT = 1920, 1080
 VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
 STILL_FPS = 30   # audio + cover: only ASS and the rotating record move
 
@@ -31,7 +30,10 @@ COVER_BOXES = {
     "hydrogen-player": ((78, 130, 420, 420), 0),
     "center-record": ((800, 250, 320, 320), -1),
     "vinyl-player": ((400, 360, 300, 300), -1),
+    "immersive-lyrics": ((86, 120, 190, 190), 14),
+    "turntable-player": ((340, 367, 400, 400), -1),
 }
+ROTATING_COVER = ("vinyl-player", "center-record", "turntable-player")
 
 
 def cover_box(project: dict, layout: dict) -> tuple[tuple[int, int, int, int], int]:
@@ -76,7 +78,7 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
                            contrast=contrast if key == "lyrics" else None)
         write_alpha_ass(source, path / f"layout-{key}-alpha.ass")
 
-    dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ("vinyl-player", "center-record")))
+    dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ROTATING_COVER))
     box = None
     if dynamic_cover:
         box, radius = cover_box(project, layout)
@@ -127,7 +129,7 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
         if len(pending) == 1:
             batches[pending[0]] = layers[pending[0]]
         else:
-            combined = Image.new("RGBA", (WIDTH, HEIGHT))
+            combined = Image.new("RGBA", canvas_size(theme))
             for item in pending:
                 with Image.open(path / layers[item]) as layer:
                     combined.alpha_composite(layer.convert("RGBA"))
@@ -156,6 +158,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     project = job["project"]
     theme = theme_of(project)
     duration = job["duration"]
+    canvas_w, canvas_h = canvas_size(theme)
     loop = ["-loop", "1", "-framerate", str(fps), "-t", f"{duration:.6f}", "-threads", "1", "-i"]
     cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1",
            *loop, str(path / "layout-background.png"), "-threads", "1", "-i", str(job["source"])]
@@ -228,13 +231,13 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         transform = assets["layout"][key]
         box = assets["bounds"][key]
         scale = transform["scale"]
-        width = max(2, round(WIDTH * scale))
-        height = max(2, round(HEIGHT * scale))
+        width = max(2, round(canvas_w * scale))
+        height = max(2, round(canvas_h * scale))
         x = round(box["x"] + transform["x"] - box["x"] * scale)
         y = round(box["y"] + transform["y"] - box["y"] * scale)
         # Render on opaque black twice (real colours, then all white) and rebuild straight
         # alpha: drawing on a transparent canvas would square the alpha of faded text.
-        canvas = f"color=c=black:s=1920x1080:r={fps}:d={duration:.6f},format=rgb24"
+        canvas = f"color=c=black:s={canvas_w}x{canvas_h}:r={fps}:d={duration:.6f},format=rgb24"
         fonts = ":fontsdir=fonts" if assets.get("fonts") else ""
         graph.append(f"{canvas},ass=layout-{key}.ass{fonts}[ass_{key}_color]")
         graph.append(f"{canvas},ass=layout-{key}-alpha.ass{fonts},format=gray[ass_{key}_alpha]")
@@ -262,7 +265,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
             else:
                 graph.append(f"[{inputs['cover_source']}:v]format=rgb24[cover_pixels]")
             src = "cover_pixels"
-            if theme in ("vinyl-player", "center-record"):
+            if theme in ROTATING_COVER:
                 period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
                 graph.append(f"[{src}]rotate=2*PI*t/{period:g}:ow={width}:oh={height}:fillcolor=black[cover_rotated]")
                 src = "cover_rotated"

@@ -14,7 +14,8 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 from . import hydrogen
 
 WIDTH, HEIGHT = 1920, 1080
-THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record", "immersive-lyrics", "turntable-player")
+PORTRAIT_THEMES = ("immersive-lyrics", "turntable-player")
 DEFAULT_THEME = "flow-player"
 LEGACY_THEMES = ("paper", "rainy-night")
 
@@ -124,6 +125,26 @@ def family_font(family: str, size: int, bold: bool = False, fallback: str = "san
     return ImageFont.truetype(face[0], size, index=face[1])
 
 
+# The portrait themes draw their own colours; the vinyl palette provides the cover placeholder.
+PALETTES["immersive-lyrics"] = PALETTES["turntable-player"] = PALETTES["vinyl-player"]
+
+
+def canvas_size(theme: str) -> tuple[int, int]:
+    """Output size: portrait themes are 1080x1920, all others 1920x1080."""
+    return (1080, 1920) if theme in PORTRAIT_THEMES else (WIDTH, HEIGHT)
+
+
+def decode_image(data_uri: str) -> Image.Image | None:
+    """The full picture of a data URI (no crop), or None."""
+    if not data_uri or "," not in data_uri:
+        return None
+    try:
+        with Image.open(io.BytesIO(base64.b64decode(data_uri.split(",", 1)[1], validate=True))) as source:
+            return source.convert("RGBA")
+    except (ValueError, OSError):
+        return None
+
+
 def theme_of(project: dict) -> str:
     """Return a supported theme; projects from removed themes open as flow-player."""
     theme = project.get("theme")
@@ -227,7 +248,8 @@ def cover_image(data_uri: str, transform: dict | None = None) -> Image.Image | N
 
 
 def placeholder_art(theme: str = DEFAULT_THEME) -> Image.Image:
-    colors = PALETTES.get(theme, PALETTES[DEFAULT_THEME])
+    # The portrait themes use the vinyl colours in the preview (render-common.js PALETTES).
+    colors = PALETTES.get("vinyl-player" if theme in PORTRAIT_THEMES else theme, PALETTES[DEFAULT_THEME])
     top, middle, bottom = colors["cover_start"], colors["cover_middle"], colors["cover_end"]
     art = Image.new("RGBA", (643, 643))
     draw = ImageDraw.Draw(art)

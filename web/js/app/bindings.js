@@ -12,6 +12,7 @@ import {
 } from "./ui.js";
 import { updateTransport, onTimeChange, cancelVideoFrameDraw, onMediaPlay, onMediaPause, setCurrentTime } from "./transport.js";
 import { vinylBackground } from "./backgrounds.js";
+import { portraitCoverFrame } from "./render-portrait.js";
 
 const layout = window.SongcutLayout;
 const vinylTheme = window.SongcutVinylTheme;
@@ -129,6 +130,8 @@ function activeFrame() {
       return { x: b.x, y: b.y, width: b.width, height: b.height, size: Math.max(b.width, b.height) };
     }
     case "center-record": return centerRecord.LABEL;
+    case "immersive-lyrics":
+    case "turntable-player": return portraitCoverFrame(state.project.theme);
     case "vinyl-player": return vinylTheme.LABEL;
     default: return hydrogenTheme.ART;
   }
@@ -182,7 +185,7 @@ function bindPictureFraming() {
       y: (event.clientY - rect.top) * canvas.height / rect.height
     });
   };
-  const isRecord = () => ["vinyl-player", "center-record"].includes(project().theme);
+  const isRecord = () => ["vinyl-player", "center-record", "turntable-player"].includes(project().theme);
   const insideCover = point => {
     if (state.layoutUi?.editing() || !layout.transform(project(), "cover").visible) return false;
     const frame = activeFrame();

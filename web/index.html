@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261130d">
+  <link rel="stylesheet" href="styles.css?v=20261201">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◉</span><div><strong>歌切制作台</strong><small>LYRIC VIDEO STUDIO</small></div></div>
     <div class="top-actions">
-      <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option></select></label>
+      <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><optgroup label="竖屏 9:16"><option value="immersive-lyrics">沉浸歌词</option><option value="turntable-player">唱机</option></optgroup></select></label>
       <label class="button ghost" for="project-import">导入 JSON</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
       <button id="project-save" class="button ghost" type="button">保存 JSON</button>
@@ -27,7 +27,7 @@
 
   <main class="workspace">
     <section class="preview-column" aria-label="视频预览">
-      <div class="section-heading"><div><span class="eyebrow">LIVE CANVAS / 16:9</span><h1>实时预览</h1></div><span id="save-state" class="save-state">本地草稿</span></div>
+      <div class="section-heading"><div><span id="canvas-eyebrow" class="eyebrow">LIVE CANVAS / 16:9</span><h1>实时预览</h1></div><span id="save-state" class="save-state">本地草稿</span></div>
       <div class="layout-toolbar"><span id="layout-toolbar-hint">点“编辑排版”后，可拖动画面元素、拖右下角等比缩放</span><button id="layout-edit" class="button ghost" type="button" aria-pressed="false">编辑排版</button></div>
       <div class="canvas-frame"><div class="canvas-stage"><canvas id="preview" width="1920" height="1080" aria-label="歌词视频画面预览"></canvas><svg id="layout-overlay" class="hidden" viewBox="0 0 1920 1080" aria-label="排版拖动区域"></svg></div></div>
       <div class="transport">
@@ -127,7 +127,7 @@
           <p class="field-note">左上角显示下方“主播 / 歌手”填写的名字；取色和背景设置会保存到 JSON，并用于导出。</p>
         </div>
         <div id="center-record-controls" class="vinyl-background-controls hidden">
-          <div class="visual-controls-heading"><strong>居中唱片</strong><span>背景与底边泛光来自当前封面或视频取色</span></div>
+          <div class="visual-controls-heading"><strong id="center-record-title">居中唱片</strong><span>背景颜色来自当前封面或视频取色</span></div>
           <div class="vinyl-speed-control"><label for="center-record-speed">唱片转速 <output id="center-record-speed-value">40 秒/圈</output></label>
           <input id="center-record-speed" type="range" min="5" max="80" step="1" value="40" aria-label="居中唱片每圈所需秒数"></div>
         </div>
@@ -206,16 +206,17 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="js/lib/lyric-parser.js?v=20261130d"></script>
-  <script src="js/lib/video-frame.js?v=20261130d"></script>
-  <script src="js/lib/vinyl-theme.js?v=20261130d"></script>
-  <script src="js/lib/hydrogen-theme.js?v=20261130d"></script>
-  <script src="js/lib/center-record.js?v=20261130d"></script>
-  <script src="js/lib/flow-text-cache.js?v=20261130d"></script>
-  <script src="js/lib/layout-presets.js?v=20261130d"></script>
-  <script src="js/lib/layout-editor.js?v=20261130d"></script>
-  <script src="js/lib/background-timing.js?v=20261130d"></script>
-  <script src="js/lib/lyric-contrast.js?v=20261130d"></script>
-  <script type="module" src="js/app/main.js?v=20261130d"></script>
+  <script src="js/lib/lyric-parser.js?v=20261201"></script>
+  <script src="js/lib/video-frame.js?v=20261201"></script>
+  <script src="js/lib/vinyl-theme.js?v=20261201"></script>
+  <script src="js/lib/hydrogen-theme.js?v=20261201"></script>
+  <script src="js/lib/center-record.js?v=20261201"></script>
+  <script src="js/lib/portrait-themes.js?v=20261201"></script>
+  <script src="js/lib/flow-text-cache.js?v=20261201"></script>
+  <script src="js/lib/layout-presets.js?v=20261201"></script>
+  <script src="js/lib/layout-editor.js?v=20261201"></script>
+  <script src="js/lib/background-timing.js?v=20261201"></script>
+  <script src="js/lib/lyric-contrast.js?v=20261201"></script>
+  <script type="module" src="js/app/main.js?v=20261201"></script>
 </body>
 </html>

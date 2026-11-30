@@ -326,3 +326,7 @@ body[data-theme="flow-player"] #flow-background-controls label.button{display:in
 #layout-text-options{align-items:end}
 #layout-text-options:empty{display:none}
 #layout-panel [hidden]{display:none!important}
+/* Portrait (9:16) themes: keep the whole picture on screen. */
+body[data-orientation="portrait"] .canvas-stage{display:flex;justify-content:center}
+body[data-orientation="portrait"] canvas{aspect-ratio:9/16;width:auto;height:max(520px,calc(100vh - 300px));max-width:100%}
+body[data-orientation="portrait"] #layout-overlay{display:none}

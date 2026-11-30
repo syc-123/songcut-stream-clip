@@ -29,6 +29,7 @@ docs/history/                   早期各功能的设计记录（描述的是当
 | `draft.js` | IndexedDB 草稿自动保存 |
 | `render.js` | `drawPreview()` 按主题分发 |
 | `render-flow.js` / `render-vinyl.js` / `render-common.js` | 流光、黑胶的预览绘制和共用绘图工具；氢音、居中唱片在 `js/lib/` |
+| `render-portrait.js` | 竖屏主题（沉浸歌词、唱机）的预览绘制；版式常量和时间计算在 `js/lib/portrait-themes.js` |
 | `backgrounds.js` | 流光 / 黑胶共用的动态背景和自动深浅色 |
 | `ui.js` | 让面板控件与项目保持一致 |
 | `transport.js` | 播放条、进度、逐帧重绘 |
@@ -48,6 +49,7 @@ docs/history/                   早期各功能的设计记录（描述的是当
 | `contrast.py` | 动态背景亮度采样（自动深浅色） |
 | `common.py` | 字体、时间解析、调色板、封面裁切 |
 | `hydrogen.py` / `center_record.py` | 氢音、居中唱片的配色与歌词运动曲线 |
+| `portrait.py` | 竖屏主题的版式常量、逐字填充和滚动计算、静态图层绘制 |
 
 ## 导出是怎么做的
 
@@ -73,6 +75,10 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 | 黑胶歌词 | `render-vinyl.js`、`lib/vinyl-theme.js` | `layers.py` `_paint_vinyl_*`，`ass.py` `_add_vinyl_lyrics` |
 | 氢音播放器 | `lib/hydrogen-theme.js` | `layers.py` `_paint_hydrogen_*`，`hydrogen.py`，`ass.py` `_add_hydrogen_lyrics` |
 | 居中唱片 | `lib/center-record.js` | `layers.py` `_paint_center_*`，`center_record.py`，`ass.py` |
+| 沉浸歌词（竖屏） | `render-portrait.js` `drawImmersive`，`lib/portrait-themes.js` | `portrait.py`（版式常量、`immersive_layout`、`paint`），`ass.py` `_add_portrait_lyrics` / `_add_portrait_progress` |
+| 唱机（竖屏） | `render-portrait.js` `drawTurntable`，`lib/portrait-themes.js` | `portrait.py`（`paint`、`_vinyl`），`ass.py` `_add_portrait_lyrics` / `_add_portrait_progress` |
+
+竖屏主题的画布是 1080×1920：JS 用 `SongcutPortrait.canvasSize(theme)`，Python 用 `common.canvas_size(theme)`，ASS 头的 `PlayResX/Y` 和 FFmpeg 的缩放都按它来。`portrait-themes.js` 和 `portrait.py` 里的版式常量、逐字填充（`lineFill` / `line_fill`）、滚动位置（`immersiveLayout` / `immersive_layout`）要保持一模一样。导出的逐字填充是 ASS 的 `\t(\clip)`，每行一段；Pillow 画半透明线条时要用 `ImageDraw.Draw(image, "RGBA")`，否则会直接替换像素、把下面的内容挖空。
 
 漏改一边会被 `tests/parity` 发现：它用同一个项目在同一时刻分别截取预览和成片画面，按区域比较。
 
