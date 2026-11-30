@@ -61,6 +61,16 @@ class CommandTests(unittest.TestCase):
                     if theme in ("vinyl-player", "center-record"):
                         self.assertIn("rotate=2*PI*t/40", graph)
 
+    def test_still_record_has_no_rotation(self):
+        for theme in ("vinyl-player", "center-record", "turntable-player"):
+            for speed, rotates in ((40, True), (0, False)):
+                with self.subTest(theme=theme, speed=speed), tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder)
+                    job = job_for(path, {"theme": theme, "lyrics": LYRICS, "coverData": split_cover(),
+                                         "vinylSecondsPerTurn": speed}, use_video=False)
+                    graph = graph_of(build_command(job, "ffmpeg", export_fps(job), build_assets(job)))
+                    self.assertEqual("rotate=" in graph, rotates)
+
     def test_custom_layout_moves_cover_and_hides_groups(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

@@ -4,13 +4,16 @@
   const DEFAULT_GRADIENT = ["#102553", "#183d79", "#5b71bd"];
   const LABEL = Object.freeze({ x: 400, y: 360, size: 300, cx: 550, cy: 510, radius: 150 });
 
+  /** Seconds per turn, 5-80; 0 means the record does not turn (不旋转). */
   function normalizeSecondsPerTurn(value) {
+    if (value === 0 || value === "0") return 0;
     const seconds = Number(value);
     return Number.isFinite(seconds) && seconds > 0 ? Math.min(80, Math.max(5, seconds)) : 40;
   }
 
   function rotationAngle(seconds, secondsPerTurn) {
     const period = normalizeSecondsPerTurn(secondsPerTurn);
+    if (!period) return 0;
     return ((Math.max(0, Number(seconds) || 0) % period) / period) * Math.PI * 2;
   }
 

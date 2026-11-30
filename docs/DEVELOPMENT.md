@@ -78,6 +78,8 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 | 沉浸歌词（竖屏） | `render-portrait.js` `drawImmersive`，`lib/portrait-themes.js` | `portrait.py`（版式常量、`immersive_layout`、`paint`），`ass.py` `_add_portrait_lyrics` / `_add_portrait_progress` |
 | 唱机（竖屏） | `render-portrait.js` `drawTurntable`，`lib/portrait-themes.js` | `portrait.py`（`paint`、`_vinyl`），`ass.py` `_add_portrait_lyrics` / `_add_portrait_progress` |
 
+竖屏主题的每个元素都是自由排版元素（`layout-schema.json` 里的 `immersive-lyrics` / `turntable-player`）。`portrait-themes.js` 的 `infoLayout` / `lyricFrame` / `progressLayout` / `controlsLayout` / `footerLayout` 把元素区域、字号和选项换算成绘制位置，`portrait.py` 里有同名的 Python 版本，两边要一起改；默认区域正好得到原来的固定版式。`"clip": false` 让可调大小的元素不裁到区域内（沉浸歌词封面的阴影）。
+
 竖屏主题的画布是 1080×1920：JS 用 `SongcutPortrait.canvasSize(theme)`，Python 用 `common.canvas_size(theme)`，ASS 头的 `PlayResX/Y` 和 FFmpeg 的缩放都按它来。`portrait-themes.js` 和 `portrait.py` 里的版式常量、逐字填充（`lineFill` / `line_fill`）、滚动位置（`immersiveLayout` / `immersive_layout`）要保持一模一样。导出的逐字填充是 ASS 的 `\t(\clip)`，每行一段；Pillow 画半透明线条时要用 `ImageDraw.Draw(image, "RGBA")`，否则会直接替换像素、把下面的内容挖空。
 
 漏改一边会被 `tests/parity` 发现：它用同一个项目在同一时刻分别截取预览和成片画面，按区域比较。

@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 import base64, io, json, math, re
 from PIL import Image, ImageDraw, ImageColor, ImageOps, ImageFilter, ImageEnhance
-from .common import (PALETTES, canvas_size, decode_image, family_font, fit_text, font, label, cover_image,
+from .common import (PALETTES, canvas_size, decode_image, family_font, font, label, cover_image,
                      placeholder_art, theme_of, vinyl_seconds_per_turn)
 from . import hydrogen, center_record, portrait
 from .hydrogen import _text, _corner, wrap_text
@@ -17,9 +17,6 @@ WIDTH, HEIGHT = 1920, 1080
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / 'web' / 'layout-schema.json'
 SCHEMA = json.loads(SCHEMA_PATH.read_text(encoding='utf-8-sig'))['themes']
 SCHEMA['center-record'] = {key:{'x':0,'y':0,'width':WIDTH,'height':HEIGHT} for key in ('cover','arm','info','lyrics','progress')}
-# Portrait themes have no free layout: every element covers the 1080x1920 canvas.
-for _theme, _keys in portrait.GROUPS.items():
-    SCHEMA[_theme] = {key: {'x': 0, 'y': 0, 'width': portrait.WIDTH, 'height': portrait.HEIGHT} for key in _keys}
 
 def finite(value, default, low, high):
     try:
@@ -32,7 +29,7 @@ def normalize_transform(spec, value):
     """One element's settings with schema defaults (mirrors normalizeTransform in layout-editor.js)."""
     value = value if isinstance(value, dict) else {}
     result = {'x': finite(value.get('x'),0,-1920,1920),
-              'y': finite(value.get('y'),0,-1080,1080),
+              'y': finite(value.get('y'),0,-1920,1920),
               'scale': finite(value.get('scale'),1,.25,2),
               'visible': value.get('visible') is not False}
     if spec.get('resizable'):
@@ -192,13 +189,23 @@ class LayoutRenderer:
         self.background=self._make_background()
         # Lyrics and progress are rendered by ASS; every other element is a still painter.
         if portrait.is_portrait(self.theme):
-            text_font=lambda size, bold=False: family_font(portrait.SANS, size, bold, 'sans')
             self.painters={key:(lambda seconds=0, key=key: portrait.paint(self.theme, key, project, self.artwork,
-                                                                          text_font, label, fit_text))
+                                                                          self._box, self._sizes, self._text_font, label))
                            for key in self.layout if key not in ('lyrics','progress')}
             return
         prefix={'flow-player':'flow','vinyl-player':'vinyl','hydrogen-player':'hydrogen','center-record':'center'}[self.theme]
         self.painters={key:getattr(self,'_paint_'+prefix+'_'+key) for key in self.layout if key not in ('lyrics','progress')}
+
+    # ---- helpers for themes whose elements follow their area, font and text sizes ----
+    def _box(self, key):
+        return group_box(self.project, key, self.layout)
+
+    def _sizes(self, key):
+        return {text: group_size(self.project, key, text, self.layout) for text in SCHEMA[self.theme][key].get('texts', {})}
+
+    def _text_font(self, key, text, bold=False, scale=1):
+        size = max(1, round(group_size(self.project, key, text, self.layout) * scale))
+        return family_font(group_font(self.project, key, self.layout), size, bold, 'sans')
 
     def _make_background(self):
         if portrait.is_portrait(self.theme):
@@ -372,7 +379,7 @@ class LayoutRenderer:
         if self.theme == 'flow-player':
             return self._flow_progress_static()
         if portrait.is_portrait(self.theme):
-            return portrait.progress_layer(self.theme)
+            return portrait.progress_layer(self.theme, self._box('progress'), self._sizes('progress'))
         image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
         if self.theme == 'vinyl-player':
             draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))
@@ -396,7 +403,8 @@ class LayoutRenderer:
         image.alpha_composite(_vinyl_disc(),(cx-247,cy-247))
         art=self.artwork.resize((300,300),Image.Resampling.LANCZOS)
         period=vinyl_seconds_per_turn(self.project.get('vinylSecondsPerTurn'))
-        art=art.rotate(-360*((max(0,seconds)%period)/period),resample=Image.Resampling.BICUBIC)
+        if period:
+            art=art.rotate(-360*((max(0,seconds)%period)/period),resample=Image.Resampling.BICUBIC)
         mask=Image.new('L',(300,300));ImageDraw.Draw(mask).ellipse((0,0,299,299),fill=255)
         image.paste(art,(400,360),mask)
         ImageDraw.Draw(image).ellipse((399,359,701,661),outline=(241,230,208,184),width=5)

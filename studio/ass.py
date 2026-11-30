@@ -345,7 +345,7 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
     if portrait.is_portrait(theme):
         events = []
         if only != "lyrics":
-            _add_portrait_progress(events, duration_cs, duration, theme)
+            _add_portrait_progress(events, duration_cs, duration, theme, project)
         if only != "progress":
             _add_portrait_lyrics(events, duration_cs, duration, theme, project)
         path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
@@ -420,20 +420,25 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
 
 # ------------------------------------------------------- portrait themes ----
 
-def _fill_text(events, start_cs, end_cs, value, x, baseline, px, color, *, bold, clip_from, clip_to, t0_ms, t1_ms):
+def _fill_text(events, start_cs, end_cs, value, x, baseline, px, color, *, bold, family, clip_from, clip_to,
+               t0_ms, t1_ms, alpha=1.0):
     """Text revealed left to right: \\clip grows from clip_from to clip_to between t0 and t1 (ms in event)."""
-    ascent, height = _font_em("sans_bold" if bold else "sans")
+    ascent, height = _family_em(family, bold, "sans")
     top = round(baseline - px * ascent, 2)
-    tags = (f"\\an7\\pos({x},{top})\\fn{portrait.SANS}\\fs{round(px * height, 2)}\\b{1 if bold else 0}"
-            f"\\c{_ass_color(color)}\\alpha&H00&\\clip({','.join(str(round(v, 1)) for v in clip_from)})")
+    name = family if font_face(family) else portrait.SANS
+    tags = (f"\\an7\\pos({x},{top})\\fn{name}\\fs{round(px * height, 2)}\\b{1 if bold else 0}"
+            f"\\c{_ass_color(color)}\\alpha&H{round((1 - alpha) * 255):02X}&"
+            f"\\clip({','.join(str(round(v, 1)) for v in clip_from)})")
     if clip_to != clip_from:
         tags += f"\\t({max(0, round(t0_ms))},{max(0, round(t1_ms))},\\clip({','.join(str(round(v, 1)) for v in clip_to)}))"
     _event(events, start_cs, end_cs, "{" + tags + "}" + escape_ass(value), 3)
 
 
-def _row_fill_events(events, a_cs, b_cs, rows, widths, x, baselines, tops, row_height, px, color, bold,
-                     start, end):
-    """Word fill of one line over rows, for the event interval [a, b) (seconds start..end = the line)."""
+def _row_fill_events(events, a_cs, b_cs, rows, widths, x, baselines, tops, row_height, px, color, bold, family,
+                     start, end, area):
+    """Word fill of one line over rows, for the event interval [a, b) (seconds start..end = the line).
+
+    The growing clip is also kept inside `area` (x0, y0, x1, y1), the element's layout area."""
     total = sum(widths) or 1
     span = end - start
     before = 0.0
@@ -448,37 +453,54 @@ def _row_fill_events(events, a_cs, b_cs, rows, widths, x, baselines, tops, row_h
         first, last = fill_at(a), fill_at(b if hi >= lo else a)
         if last <= 0 and first <= 0:
             continue
-        clip = lambda filled: (x, top, x + max(0.1, filled), top + row_height)
-        _fill_text(events, a_cs, b_cs, row, x, baseline, px, color, bold=bold, clip_from=clip(first),
+        y0, y1 = max(top, area[1]), min(top + row_height, area[3])
+        if y1 <= y0:
+            continue
+        clip = lambda filled: (max(x, area[0]), y0, max(min(x + max(0.1, filled), area[2]), max(x, area[0]) + .1), y1)
+        _fill_text(events, a_cs, b_cs, row, x, baseline, px, color, bold=bold, family=family, clip_from=clip(first),
                    clip_to=clip(fill_at(hi) if hi > lo else first), t0_ms=(lo - a) * 1000, t1_ms=(hi - a) * 1000)
 
 
-def _add_portrait_progress(events, duration_cs, duration, theme):
+def _portrait_group(project, key):
+    """(box, sizes, family, clip) of a portrait theme element."""
+    layout = normalize_layout(project)
+    box = group_box(project, key, layout)
+    texts = layout[key].get("sizes", {})
+    return box, dict(texts), group_font(project, key, layout), _box_clip(box), layout
+
+
+def _add_portrait_progress(events, duration_cs, duration, theme, project):
+    box, sizes, family, clip, _ = _portrait_group(project, "progress")
+    g = portrait.progress_layout(theme, box, sizes)
     total_ms = round(duration * 1000)
     if theme == "immersive-lyrics":
-        g, fill, knob, color, alpha = portrait.IMMERSIVE["progress"], "#ffffff", None, "#ffffff", .55
-        fill_alpha = .72
+        fill, color, alpha, fill_alpha = "#ffffff", "#ffffff", .55, .72
     else:
-        g, fill, knob, color, alpha = portrait.TURNTABLE["progress"], "#1f1f1f", 12, "#707070", 1
-        fill_alpha = 1
-    tags = (f"\\an7\\pos({g['x']},{g['y']})\\c{_ass_color(fill)}\\alpha&H{round((1 - fill_alpha) * 255):02X}&"
-            f"\\fscx0\\t(0,{total_ms},\\fscx100)\\p1")
-    _event(events, 0, duration_cs, "{" + tags + "}" + f"m 0 0 l {g['width']} 0 {g['width']} {g['height']} 0 {g['height']}" + "{\\p0}", 3)
+        fill, color, alpha, fill_alpha = "#1f1f1f", "#707070", 1, 1
+    clip_tag = "\\clip(" + ",".join(map(str, clip)) + ")"
+    width, height = round(g["width"], 2), g["height"]
+    if width > 0:
+        tags = (f"\\an7\\pos({g['x']:g},{g['y']:g})\\c{_ass_color(fill)}\\alpha&H{round((1 - fill_alpha) * 255):02X}&"
+                f"\\fscx0\\t(0,{total_ms},\\fscx100){clip_tag}\\p1")
+        _event(events, 0, duration_cs, "{" + tags + "}" + f"m 0 0 l {width:g} 0 {width:g} {height} 0 {height}" + "{\\p0}", 3)
+    knob = g["knob"]
     if knob:
         y = g["y"] + g["height"] / 2 - knob
-        tags = f"\\an7\\move({g['x'] - knob},{y:g},{g['x'] + g['width'] - knob},{y:g},0,{total_ms})\\c&H111111&\\p1"
+        tags = (f"\\an7\\move({g['x'] - knob:g},{y:g},{g['x'] + g['width'] - knob:g},{y:g},0,{total_ms})"
+                f"\\c&H111111&{clip_tag}\\p1")
         _event(events, 0, duration_cs, "{" + tags + "}" + _knob_shape(knob * 2) + "{\\p0}", 4)
-    style = dict(layer=3)
+    style = dict(layer=3, family=family, clip=clip)
+    right = g["x"] + g["width"]
     for second in range(math.ceil(duration)):
         span = (second * 100, min(duration_cs, (second + 1) * 100))
-        _text(events, *span, format_time(second), g["x"], g["timeBaseline"], g["timeSize"], color, alpha, **style)
-        if theme == "turntable-player":
-            _text(events, *span, format_time(duration), g["x"] + g["width"], g["timeBaseline"], g["timeSize"], color,
-                  alpha, right=True, **style)
-    if theme == "immersive-lyrics":
+        _text(events, *span, format_time(second), g["x"], g["timeBaseline"], g["currentSize"], color, alpha, **style)
+    if theme == "turntable-player":
+        _text(events, 0, duration_cs, format_time(duration), right, g["timeBaseline"], g["endSize"], color, alpha,
+              right=True, **style)
+    else:
         for remaining in range(math.floor(duration) + 1):
             span = (max(0, round((duration - remaining - 1) * 100)), min(duration_cs, round((duration - remaining) * 100)))
-            _text(events, *span, "−" + format_time(remaining), g["x"] + g["width"], g["timeBaseline"], g["timeSize"],
+            _text(events, *span, "−" + format_time(remaining), right, g["timeBaseline"], g["endSize"],
                   color, alpha, right=True, **style)
 
 
@@ -486,32 +508,36 @@ def _add_portrait_lyrics(events, duration_cs, duration, theme, project):
     lyrics = sorted(project.get("lyrics", []), key=lambda line: parse_time(line.get("time", 0)))
     times = [parse_time(line.get("time", 0)) for line in lyrics]
     end_of = lambda index: times[index + 1] if index + 1 < len(times) else duration
+    box, sizes, family, clip, layout = _portrait_group(project, "lyrics")
+    pil = lambda px, bold=False: family_font(family, max(1, round(px)), bold, "sans")
     if theme == "turntable-player":
-        y = portrait.TURNTABLE["lyric"]
-        chosen = font("sans", y["size"])
+        y = portrait.lyric_frame(theme, box, sizes)
+        chosen = pil(y["size"])
+        style = dict(family=family, clip=clip)
         if not lyrics:
-            _text(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", y["x"], y["baseline"], y["size"], "#b8b8b8")
+            _text(events, 0, duration_cs, fit_text("导入歌词后，会在这里逐句显示", chosen, y["width"]), y["x"], y["baseline"],
+                  y["size"], "#b8b8b8", **style)
         for index, line in enumerate(lyrics):
             a_cs, b_cs = round(times[index] * 100), min(duration_cs, round(end_of(index) * 100))
             if b_cs <= a_cs:
                 continue
             text = fit_text(line.get("text") or "（空白歌词）", chosen, y["width"])
-            _text(events, a_cs, b_cs, text, y["x"], y["baseline"], y["size"], "#b8b8b8")
+            _text(events, a_cs, b_cs, text, y["x"], y["baseline"], y["size"], "#b8b8b8", **style)
             top = y["baseline"] - y["size"] * 1.2
             _row_fill_events(events, a_cs, b_cs, [text], [chosen.getlength(text)], y["x"], [y["baseline"]], [top],
-                             y["size"] * 1.6, y["size"], "#141414", False, times[index], end_of(index))
+                             y["size"] * 1.6, y["size"], "#141414", False, family, times[index], end_of(index), clip)
             if line.get("translation"):
-                _text(events, a_cs, b_cs, fit_text(line["translation"], font("sans", y["translationSize"]), y["width"]),
-                      y["x"], y["translationBaseline"], y["translationSize"], "#8a8a8a")
+                _text(events, a_cs, b_cs, fit_text(line["translation"], pil(y["translationSize"]), y["width"]),
+                      y["x"], y["translationBaseline"], y["translationSize"], "#8a8a8a", **style)
         return
-    L = portrait.IMMERSIVE["lyrics"]
-    main, small = font("sans_bold", L["size"]), font("sans", L["translationSize"])
-    clip = (0, L["clipTop"], portrait.WIDTH, L["clipBottom"])
+    options = {name: group_option(project, "lyrics", name, layout) for name in ("activeScale", "lineSpacing")}
+    L = portrait.lyric_frame(theme, box, sizes, options)
+    active_font, idle_font, small = pil(L["activeSize"], True), pil(L["size"], True), pil(L["translationSize"])
     if not lyrics:
-        _text(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", L["x"], L["focus"] + L["ascent"], L["size"],
-              "#ffffff", .5, bold=True, key="sans_bold", clip=clip)
+        _text(events, 0, duration_cs, fit_text("导入歌词后，会在这里逐句显示", idle_font, L["width"]), L["x"],
+              L["focus"] + L["ascent"], L["size"], "#ffffff", .5, bold=True, family=family, clip=clip)
         return
-    blocks = portrait.immersive_blocks(lyrics, parse_time, main.getlength, small.getlength)
+    blocks = portrait.immersive_blocks(lyrics, parse_time, active_font.getlength, small.getlength, L)
     boundaries = {0, duration_cs}
     for value in times:
         for frame in range(0, 19):   # the 0.3 s scroll, sampled at 60 fps
@@ -520,32 +546,36 @@ def _add_portrait_lyrics(events, duration_cs, duration, theme, project):
                 boundaries.add(sample)
     ordered = sorted(boundaries)
     for a_cs, b_cs in zip(ordered, ordered[1:]):
-        layout = portrait.immersive_layout(blocks, a_cs / 100, duration)
-        for block in layout["blocks"]:
+        current_layout = portrait.immersive_layout(blocks, a_cs / 100, duration, L)
+        for block in current_layout["blocks"]:
             tops = [block["top"] + r * L["row"] for r in range(len(block["rows"]))]
             baselines = [top + L["ascent"] for top in tops]
             if block["current"]:
+                px = L["activeSize"]
+                widths = [active_font.getlength(row) for row in block["rows"]]
                 for row, baseline in zip(block["rows"], baselines):
-                    _text(events, a_cs, b_cs, row, L["x"], baseline, L["size"], "#ffffff", .4 * block["alpha"],
-                          bold=True, key="sans_bold", clip=clip)
+                    _text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", .4 * block["alpha"],
+                          bold=True, family=family, clip=clip)
                 if block["alpha"] >= .999:
-                    _row_fill_events(events, a_cs, b_cs, block["rows"], [main.getlength(row) for row in block["rows"]],
-                                     L["x"], baselines, tops, L["row"], L["size"], "#ffffff", True,
-                                     block["time"], end_of(block["index"]))
+                    _row_fill_events(events, a_cs, b_cs, block["rows"], widths, L["x"], baselines, tops, L["row"],
+                                     px, "#ffffff", True, family, block["time"], end_of(block["index"]), clip)
                 else:   # fading at the edge of the lyric area: draw the filled part statically
-                    for row, baseline, top, filled in zip(block["rows"], baselines, tops, portrait.row_fills(
-                            [main.getlength(row) for row in block["rows"]], block["fill"])):
-                        if filled > 0:
-                            _label(events, a_cs, b_cs, row, L["x"], round(baseline - L["size"] * _font_em("sans_bold")[0], 2),
-                                   ass_size(L["size"], "sans_bold"), "#ffffff", block["alpha"], bold=True, layer=3,
-                                   clip=(L["x"], max(top, clip[1]), round(L["x"] + filled, 1), min(top + L["row"], clip[3])))
+                    for row, baseline, top, filled in zip(block["rows"], baselines, tops,
+                                                          portrait.row_fills(widths, block["fill"])):
+                        y0, y1 = max(top, clip[1]), min(top + L["row"], clip[3])
+                        if filled > 0 and y1 > y0:
+                            area = (L["x"], y0, round(min(L["x"] + filled, clip[2]), 1), y1)
+                            _fill_text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", bold=True,
+                                       family=family, clip_from=area, clip_to=area, t0_ms=0, t1_ms=0,
+                                       alpha=block["alpha"])
             else:
                 for row, baseline in zip(block["rows"], baselines):
                     _text(events, a_cs, b_cs, row, L["x"], baseline, L["size"], "#ffffff", block["alpha"], bold=True,
-                          key="sans_bold", blur=block["blur"], clip=clip)
+                          family=family, blur=block["blur"], clip=clip)
             if block["translation"]:
-                _text(events, a_cs, b_cs, block["translation"], L["x"], block["top"] + len(block["rows"]) * L["row"] + 44,
-                      L["translationSize"], "#ffffff", .7 * block["alpha"], blur=block["blur"], clip=clip)
+                _text(events, a_cs, b_cs, block["translation"], L["x"],
+                      block["top"] + len(block["rows"]) * L["row"] + L["translationOffset"],
+                      L["translationSize"], "#ffffff", .7 * block["alpha"], blur=block["blur"], family=family, clip=clip)
 
 
 def write_alpha_ass(source: Path, target: Path) -> Path:

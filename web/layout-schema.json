@@ -217,6 +217,216 @@
         "width": 1800,
         "height": 27
       }
+    },
+    "immersive-lyrics": {
+      "cover": {
+        "label": "封面",
+        "x": 86,
+        "y": 120,
+        "width": 190,
+        "height": 190,
+        "resizable": true,
+        "clip": false
+      },
+      "info": {
+        "label": "歌曲信息",
+        "x": 316,
+        "y": 140,
+        "width": 678,
+        "height": 130,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "title": {
+            "label": "歌名",
+            "size": 46
+          },
+          "artist": {
+            "label": "主播 / 歌手",
+            "size": 40
+          }
+        }
+      },
+      "lyrics": {
+        "label": "歌词与翻译",
+        "x": 66,
+        "y": 360,
+        "width": 948,
+        "height": 1080,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "main": {
+            "label": "歌词正文（非当前句）",
+            "size": 76
+          },
+          "translation": {
+            "label": "翻译",
+            "size": 38
+          }
+        },
+        "options": {
+          "activeScale": {
+            "label": "当前歌词放大",
+            "type": "percent",
+            "default": 100,
+            "min": 100,
+            "max": 250
+          },
+          "lineSpacing": {
+            "label": "行间距",
+            "type": "percent",
+            "default": 100,
+            "min": 50,
+            "max": 300
+          }
+        }
+      },
+      "progress": {
+        "label": "进度与时间",
+        "x": 86,
+        "y": 1500,
+        "width": 908,
+        "height": 140,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "current": {
+            "label": "当前时间",
+            "size": 34
+          },
+          "remaining": {
+            "label": "剩余时间",
+            "size": 34
+          }
+        }
+      },
+      "controls": {
+        "label": "播放按钮",
+        "x": 220,
+        "y": 1680,
+        "width": 640,
+        "height": 130,
+        "resizable": true
+      },
+      "footer": {
+        "label": "页脚文字",
+        "x": 594,
+        "y": 1840,
+        "width": 400,
+        "height": 60,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "footer": {
+            "label": "页脚文字",
+            "size": 24
+          }
+        }
+      }
+    },
+    "turntable-player": {
+      "deck": {
+        "label": "唱机底座",
+        "x": 83,
+        "y": 130,
+        "width": 914,
+        "height": 880
+      },
+      "cover": {
+        "label": "唱片与封面",
+        "x": 184,
+        "y": 211,
+        "width": 712,
+        "height": 712
+      },
+      "arm": {
+        "label": "唱臂",
+        "x": 760,
+        "y": 100,
+        "width": 200,
+        "height": 830
+      },
+      "info": {
+        "label": "歌曲信息",
+        "x": 83,
+        "y": 1093,
+        "width": 914,
+        "height": 190,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "title": {
+            "label": "歌名",
+            "size": 72
+          },
+          "artist": {
+            "label": "主播 / 歌手",
+            "size": 46
+          }
+        }
+      },
+      "lyrics": {
+        "label": "歌词与翻译",
+        "x": 83,
+        "y": 1320,
+        "width": 914,
+        "height": 150,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "main": {
+            "label": "歌词正文",
+            "size": 46
+          },
+          "translation": {
+            "label": "翻译",
+            "size": 34
+          }
+        }
+      },
+      "progress": {
+        "label": "进度与时间",
+        "x": 71,
+        "y": 1580,
+        "width": 938,
+        "height": 120,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "current": {
+            "label": "当前时间",
+            "size": 34
+          },
+          "total": {
+            "label": "总时长",
+            "size": 34
+          }
+        }
+      },
+      "controls": {
+        "label": "播放按钮",
+        "x": 220,
+        "y": 1698,
+        "width": 640,
+        "height": 184,
+        "resizable": true
+      },
+      "footer": {
+        "label": "页脚文字",
+        "x": 640,
+        "y": 1840,
+        "width": 357,
+        "height": 60,
+        "resizable": true,
+        "font": "Microsoft YaHei",
+        "texts": {
+          "footer": {
+            "label": "页脚文字",
+            "size": 24
+          }
+        }
+      }
     }
   }
 }

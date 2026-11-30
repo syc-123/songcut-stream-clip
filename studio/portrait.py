@@ -16,31 +16,15 @@ WIDTH, HEIGHT = 1080, 1920
 THEMES = ("immersive-lyrics", "turntable-player")
 SANS = "Microsoft YaHei"
 
-IMMERSIVE = {
-    "cover": {"x": 86, "y": 120, "size": 190, "radius": 14},
-    "title": {"x": 316, "baseline": 196, "size": 46, "width": 678},
-    "artist": {"x": 316, "baseline": 256, "size": 40, "width": 678},
-    "lyrics": {"x": 86, "width": 908, "clipTop": 360, "clipBottom": 1440, "focus": 560, "size": 76, "row": 96,
-               "ascent": 80, "maxRows": 3, "translationSize": 38, "translationRow": 54, "gap": 64, "fade": 120},
-    "progress": {"x": 86, "y": 1540, "width": 908, "height": 10, "timeBaseline": 1606, "timeSize": 34},
-    "controls": {"y": 1745, "prev": 290, "play": 540, "next": 790},
-}
+# Fixed artwork of 唱机 (the deck, record and arm move / scale as whole elements).
 TURNTABLE = {
     "deck": {"x": 83, "y": 130, "width": 914, "height": 880, "radius": 46},
     "platter": {"cx": 540, "cy": 567, "ring": 384, "vinyl": 356, "rim": 212},
     "label": {"cx": 540, "cy": 567, "radius": 200, "x": 340, "y": 367, "size": 400},
     "arm": {"pivotX": 884, "pivotY": 282, "elbowY": 770, "headX": 800, "headY": 900},
-    "title": {"x": 83, "baseline": 1175, "size": 72, "width": 914},
-    "artist": {"x": 83, "baseline": 1262, "size": 46, "width": 914},
-    "lyric": {"x": 83, "baseline": 1385, "size": 46, "width": 914, "translationBaseline": 1448, "translationSize": 34},
-    "progress": {"x": 83, "y": 1610, "width": 914, "height": 4, "knob": 12, "timeBaseline": 1680, "timeSize": 34},
-    "controls": {"y": 1790, "prev": 318, "play": 540, "next": 762, "playRadius": 92},
 }
-# Layer order for export (bottom to top); lyrics and progress are animated by ASS.
-GROUPS = {
-    "immersive-lyrics": ("cover", "info", "lyrics", "progress", "controls"),
-    "turntable-player": ("deck", "cover", "arm", "info", "lyrics", "progress", "controls"),
-}
+COVER_RADIUS = 14   # 沉浸歌词 cover corners
+MAX_ROWS = 3
 
 
 def is_portrait(theme: str) -> bool:
@@ -49,6 +33,61 @@ def is_portrait(theme: str) -> bool:
 
 def ease(value: float) -> float:
     return 1 - (1 - max(0.0, min(1.0, value))) ** 3
+
+
+# ---------------------------------------------------------------- geometry ----
+# Mirrors infoLayout / lyricFrame / progressLayout / controlsLayout / footerLayout in
+# portrait-themes.js. `box` is (x, y, width, height) of the element's layout area.
+
+def info_layout(theme: str, box, sizes: dict) -> dict:
+    x, y, w, _ = box
+    gap = 41 if theme == "turntable-player" else 20
+    title = y + 10 + sizes["title"]
+    return {"x": x, "width": w, "title_baseline": title, "artist_baseline": title + gap + sizes["artist"]}
+
+
+def lyric_frame(theme: str, box, sizes: dict, options: dict | None = None) -> dict:
+    x, y, w, h = box
+    main, translation = sizes["main"], sizes["translation"]
+    if theme == "turntable-player":
+        baseline = y + 19 + main
+        return {"x": x, "width": w, "baseline": baseline, "size": main,
+                "translationBaseline": baseline + main * 29 / 46 + translation, "translationSize": translation}
+    options = options or {}
+    zoom = options.get("activeScale", 100) / 100
+    spacing = options.get("lineSpacing", 100) / 100
+    active = main * zoom
+    return {"x": x + 20, "width": max(0, w - 40), "clipTop": y, "clipBottom": y + h, "focus": y + h * 200 / 1080,
+            "size": main, "activeSize": active, "row": active * 96 / 76, "ascent": active * 80 / 76,
+            "maxRows": MAX_ROWS, "translationSize": translation, "translationRow": translation * 54 / 38,
+            "translationOffset": translation * 44 / 38, "gap": main * 64 / 76 * spacing, "fade": min(120, h / 4)}
+
+
+def progress_layout(theme: str, box, sizes: dict) -> dict:
+    x, y, w, _ = box
+    if theme == "turntable-player":
+        top = y + 30
+        return {"x": x + 12, "width": max(0, w - 24), "y": top, "height": 4, "knob": 12,
+                "timeBaseline": top + 4 + 32 + max(sizes["current"], sizes["total"]),
+                "currentSize": sizes["current"], "endSize": sizes["total"]}
+    top = y + 40
+    return {"x": x, "width": w, "y": top, "height": 10, "knob": 0,
+            "timeBaseline": top + 10 + 22 + max(sizes["current"], sizes["remaining"]),
+            "currentSize": sizes["current"], "endSize": sizes["remaining"]}
+
+
+def controls_layout(theme: str, box) -> dict:
+    x, y, w, h = box
+    turntable = theme == "turntable-player"
+    scale = min(w / 640, h / (184 if turntable else 130))
+    play, spread = x + w / 2, (222 if turntable else 250) * w / 640
+    return {"y": y + h / 2, "prev": play - spread, "play": play, "next": play + spread, "scale": scale,
+            "playRadius": 92 * scale}
+
+
+def footer_layout(box, size: float) -> dict:
+    x, y, w, _ = box
+    return {"right": x + w, "baseline": y + 10 + size, "width": w}
 
 
 def line_fill(times: list[float], index: int, seconds: float, duration: float) -> float:
@@ -72,22 +111,20 @@ def active_line(times: list[float], seconds: float) -> int:
     return index
 
 
-def immersive_blocks(lines, parse_time, measure_main, measure_translation):
-    lyric = IMMERSIVE["lyrics"]
+def immersive_blocks(lines, parse_time, measure_main, measure_translation, frame: dict):
     offset, blocks = 0, []
     for index, line in enumerate(lines):
-        rows = hydrogen.wrap_text(line.get("text") or "（空白歌词）", measure_main, lyric["width"], lyric["maxRows"])
-        translation = hydrogen.wrap_text(line.get("translation"), measure_translation, lyric["width"], 1)[0] \
+        rows = hydrogen.wrap_text(line.get("text") or "（空白歌词）", measure_main, frame["width"], frame["maxRows"])
+        translation = hydrogen.wrap_text(line.get("translation"), measure_translation, frame["width"], 1)[0] \
             if line.get("translation") else ""
-        height = len(rows) * lyric["row"] + (lyric["translationRow"] if translation else 0)
+        height = len(rows) * frame["row"] + (frame["translationRow"] if translation else 0)
         blocks.append({"index": index, "time": parse_time(line.get("time", 0)), "rows": rows,
                        "translation": translation, "height": height, "offset": offset})
-        offset += height + lyric["gap"]
+        offset += height + frame["gap"]
     return blocks
 
 
-def immersive_layout(blocks, seconds: float, duration: float) -> dict:
-    lyric = IMMERSIVE["lyrics"]
+def immersive_layout(blocks, seconds: float, duration: float, frame: dict) -> dict:
     selected, start, origin, target = -1, 0.0, 0.0, 0.0
     for block in blocks:
         if block["time"] > seconds + 0.02:
@@ -98,11 +135,11 @@ def immersive_layout(blocks, seconds: float, duration: float) -> dict:
     times = [block["time"] for block in blocks]
     visible = []
     for block in blocks:
-        top = lyric["focus"] + block["offset"] - anchor
-        if top + block["height"] <= lyric["clipTop"] or top >= lyric["clipBottom"]:
+        top = frame["focus"] + block["offset"] - anchor
+        if top + block["height"] <= frame["clipTop"] or top >= frame["clipBottom"]:
             continue
         center = top + block["height"] / 2
-        edge = max(0.0, min(1.0, (center - lyric["clipTop"]) / lyric["fade"], (lyric["clipBottom"] - center) / lyric["fade"]))
+        edge = max(0.0, min(1.0, (center - frame["clipTop"]) / frame["fade"], (frame["clipBottom"] - center) / frame["fade"]))
         distance = block["index"] - selected
         current = distance == 0
         alpha = edge * (1 if current else 0.22 if distance < 0 else max(0.2, 0.42 - 0.05 * (distance - 1)))
@@ -163,11 +200,16 @@ def _canvas():
     return image, ImageDraw.Draw(image, "RGBA")
 
 
-def _rounded_art(artwork, size: int, radius: int) -> Image.Image:
-    art = Image.new("RGBA", (size, size), (23, 38, 49, 255))
-    art.alpha_composite(artwork.resize((size, size), Image.Resampling.LANCZOS))
-    mask = Image.new("L", (size, size))
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size - 1, size - 1), radius=radius, fill=255)
+def area_cover(artwork, width, height, radius: int) -> Image.Image:
+    """Cover for a width x height area: centre of the square picture, rounded corners."""
+    width, height = max(1, round(width)), max(1, round(height))
+    side = max(width, height)
+    square = Image.new("RGBA", (side, side), (23, 38, 49, 255))
+    square.alpha_composite(artwork.resize((side, side), Image.Resampling.LANCZOS))
+    left, top = (side - width) // 2, (side - height) // 2
+    art = square.crop((left, top, left + width, top + height))
+    mask = Image.new("L", (width, height))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=radius, fill=255)
     art.putalpha(mask)
     return art
 
@@ -181,31 +223,54 @@ def _play_pause(draw, x, y, scale, color, playing=True):
         draw.polygon(((x - 34 * scale, y - 46 * scale), (x - 34 * scale, y + 46 * scale), (x + 46 * scale, y)), fill=color)
 
 
-def paint(theme: str, key: str, project: dict, artwork, text_font, label, fit_text) -> Image.Image:
-    """One still layer of a portrait theme (lyrics / progress fill / times come from ASS)."""
+def paint(theme: str, key: str, project: dict, artwork, box, sizes, text_font, label) -> Image.Image:
+    """One still layer of a portrait theme (lyrics / progress fill / times come from ASS).
+
+    box(key) -> (x, y, w, h) of an element's area; sizes(key) -> {text: px};
+    text_font(key, text, bold) -> Pillow font in the element's chosen family.
+    """
     image, draw = _canvas()
-    if theme == "immersive-lyrics":
-        layout = IMMERSIVE
-        if key == "cover":
-            c = layout["cover"]
-            shadow, sd = _canvas()
-            sd.rounded_rectangle((c["x"], c["y"] + 8, c["x"] + c["size"], c["y"] + 8 + c["size"]), radius=c["radius"],
-                                 fill=(0, 0, 0, 90))
-            image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(12)))
-            image.alpha_composite(_rounded_art(artwork, c["size"], c["radius"]), (c["x"], c["y"]))
-        elif key == "info":
-            t, a = layout["title"], layout["artist"]
-            label(draw, (t["x"], t["baseline"]), project.get("title") or "未命名歌曲", text_font(t["size"], True),
-                  (255, 255, 255, 242), t["width"])
-            label(draw, (a["x"], a["baseline"]), project.get("artist") or "未填写主播", text_font(a["size"]),
-                  (255, 255, 255, 153), a["width"])
-        elif key == "controls":
-            c = layout["controls"]
+    immersive = theme == "immersive-lyrics"
+    if key == "info":
+        g = info_layout(theme, box("info"), sizes("info"))
+        colors = ((255, 255, 255, 242), (255, 255, 255, 153)) if immersive else ("#141414", "#5f5f5f")
+        label(draw, (g["x"], g["title_baseline"]), project.get("title") or "未命名歌曲", text_font("info", "title", True),
+              colors[0], g["width"])
+        label(draw, (g["x"], g["artist_baseline"]), project.get("artist") or "未填写主播", text_font("info", "artist"),
+              colors[1], g["width"])
+        return image
+    if key == "footer":
+        if project.get("footer"):
+            g = footer_layout(box("footer"), sizes("footer")["footer"])
+            label(draw, (g["right"], g["baseline"]), project["footer"], text_font("footer", "footer"),
+                  (255, 255, 255, 140) if immersive else "#8a8a8a", g["width"], anchor="rs")
+        return image
+    if key == "controls":
+        c = controls_layout(theme, box("controls"))
+        k, cy = c["scale"], c["y"]
+        if immersive:
             for x, direction in ((c["prev"], -1), (c["next"], 1)):
                 for shift in (0, 52):
-                    tip, back = x + direction * (52 - shift), x - direction * shift
-                    draw.polygon(((back, c["y"] - 30), (back, c["y"] + 30), (tip, c["y"])), fill="#ffffff")
-            _play_pause(draw, c["play"], c["y"], 1, "#ffffff")
+                    tip, back = x + direction * (52 - shift) * k, x - direction * shift * k
+                    draw.polygon(((back, cy - 30 * k), (back, cy + 30 * k), (tip, cy)), fill="#ffffff")
+            _play_pause(draw, c["play"], cy, k, "#ffffff")
+        else:
+            r = c["playRadius"]
+            draw.ellipse((c["play"] - r, cy - r, c["play"] + r, cy + r), fill="#151515")
+            _play_pause(draw, c["play"], cy, .8 * k, "#ffffff")
+            prev, nxt = c["prev"], c["next"]
+            draw.rectangle((prev - 34 * k, cy - 32 * k, prev - 24 * k - 1, cy + 32 * k - 1), fill="#151515")
+            draw.polygon(((prev + 30 * k, cy - 34 * k), (prev + 30 * k, cy + 34 * k), (prev - 22 * k, cy)), fill="#151515")
+            draw.rectangle((nxt + 24 * k, cy - 32 * k, nxt + 34 * k - 1, cy + 32 * k - 1), fill="#151515")
+            draw.polygon(((nxt - 30 * k, cy - 34 * k), (nxt - 30 * k, cy + 34 * k), (nxt + 22 * k, cy)), fill="#151515")
+        return image
+    if immersive:
+        if key == "cover":
+            x, y, w, h = (round(v) for v in box("cover"))
+            shadow, sd = _canvas()
+            sd.rounded_rectangle((x, y + 8, x + w, y + 8 + h), radius=COVER_RADIUS, fill=(0, 0, 0, 90))
+            image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(12)))
+            image.alpha_composite(area_cover(artwork, w, h, COVER_RADIUS), (x, y))
         return image
     layout = TURNTABLE
     if key == "deck":
@@ -262,33 +327,19 @@ def paint(theme: str, key: str, project: dict, artwork, text_font, label, fit_te
         draw = ImageDraw.Draw(image, "RGBA")
         for radius, color in ((72, "#2c2c2e"), (46, "#9b9da0"), (22, "#c9cbce")):
             draw.ellipse((a["pivotX"] - radius, a["pivotY"] - radius, a["pivotX"] + radius, a["pivotY"] + radius), fill=color)
-    elif key == "info":
-        t, a = layout["title"], layout["artist"]
-        label(draw, (t["x"], t["baseline"]), project.get("title") or "未命名歌曲", text_font(t["size"], True),
-              "#141414", t["width"])
-        label(draw, (a["x"], a["baseline"]), project.get("artist") or "未填写主播", text_font(a["size"]),
-              "#5f5f5f", a["width"])
-    elif key == "controls":
-        c = layout["controls"]
-        draw.ellipse((c["play"] - c["playRadius"], c["y"] - c["playRadius"], c["play"] + c["playRadius"],
-                      c["y"] + c["playRadius"]), fill="#151515")
-        _play_pause(draw, c["play"], c["y"], .8, "#ffffff")
-        draw.rectangle((c["prev"] - 34, c["y"] - 32, c["prev"] - 25, c["y"] + 31), fill="#151515")
-        draw.polygon(((c["prev"] + 30, c["y"] - 34), (c["prev"] + 30, c["y"] + 34), (c["prev"] - 22, c["y"])), fill="#151515")
-        draw.rectangle((c["next"] + 24, c["y"] - 32, c["next"] + 33, c["y"] + 31), fill="#151515")
-        draw.polygon(((c["next"] - 30, c["y"] - 34), (c["next"] - 30, c["y"] + 34), (c["next"] + 22, c["y"])), fill="#151515")
     return image
 
 
-def progress_layer(theme: str) -> Image.Image:
+def progress_layer(theme: str, box, sizes: dict) -> Image.Image:
     """Static progress track (the moving fill and the times are ASS)."""
     image, draw = _canvas()
+    g = progress_layout(theme, box, sizes)
+    if g["width"] <= 0:
+        return image
     if theme == "immersive-lyrics":
-        g = IMMERSIVE["progress"]
         draw.rounded_rectangle((g["x"], g["y"], g["x"] + g["width"] - 1, g["y"] + g["height"] - 1),
                                radius=g["height"] // 2, fill=(255, 255, 255, 56))
     else:
-        g = TURNTABLE["progress"]
         draw.rectangle((g["x"], g["y"], g["x"] + g["width"] - 1, g["y"] + g["height"] - 1), fill="#cfcfcf")
     return image
 

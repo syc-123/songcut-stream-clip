@@ -30,18 +30,46 @@ test('fill is spread over wrapped rows in order', () => {
   assert.deepEqual(P.rowFills([100, 50], 0), [0, 0]);
 });
 
-function blocks() {
+const LYRICS_BOX = { x: 66, y: 360, width: 948, height: 1080 };   // default 歌词与翻译 area
+const FRAME = P.lyricFrame('immersive-lyrics', LYRICS_BOX, { main: 76, translation: 38 });
+
+function blocks(frame = FRAME) {
   const lines = [0, 2, 4, 6, 8].map(t => ({ time: t, text: `第${t}句`, translation: t === 2 ? 'tr' : '' }));
   const wrap = text => [text];
-  return P.immersiveBlocks(lines, Number, () => 100, () => 50, wrap);
+  return P.immersiveBlocks(lines, Number, () => 100, () => 50, wrap, frame);
 }
 
+test('default areas reproduce the original fixed layout', () => {
+  assert.deepEqual([FRAME.x, FRAME.width, FRAME.focus, FRAME.row, FRAME.ascent, FRAME.gap, FRAME.fade],
+    [86, 908, 560, 96, 80, 64, 120]);
+  const progress = P.progressLayout('turntable-player', { x: 71, y: 1580, width: 938, height: 120 }, { current: 34, total: 34 });
+  assert.deepEqual([progress.x, progress.width, progress.y, progress.timeBaseline], [83, 914, 1610, 1680]);
+  const controls = P.controlsLayout('immersive-lyrics', { x: 220, y: 1680, width: 640, height: 130 });
+  assert.deepEqual([controls.prev, controls.play, controls.next, controls.y, controls.scale], [290, 540, 790, 1745, 1]);
+  const info = P.infoLayout('turntable-player', { x: 83, y: 1093, width: 914, height: 190 }, { title: 72, artist: 46 });
+  assert.deepEqual([info.titleBaseline, info.artistBaseline], [1175, 1262]);
+  const lyric = P.lyricFrame('turntable-player', { x: 83, y: 1320, width: 914, height: 150 }, { main: 46, translation: 34 });
+  assert.deepEqual([lyric.baseline, lyric.translationBaseline], [1385, 1448]);
+});
+
+test('areas, sizes and options change the geometry', () => {
+  const big = P.lyricFrame('immersive-lyrics', { ...LYRICS_BOX, width: 600 }, { main: 60, translation: 30 },
+    { activeScale: 150, lineSpacing: 200 });
+  assert.equal(big.width, 560);
+  assert.equal(big.activeSize, 90);
+  assert.equal(big.gap, 60 * 64 / 76 * 2);
+  const small = P.controlsLayout('turntable-player', { x: 0, y: 0, width: 320, height: 184 });
+  assert.equal(small.scale, .5);
+  assert.equal(small.playRadius, 46);
+  assert.deepEqual(P.footerLayout({ x: 594, y: 1840, width: 400, height: 60 }, 24), { right: 994, baseline: 1874, size: 24, width: 400 });
+});
+
 test('immersive layout scrolls the current line to the focus and dims the rest', () => {
-  const layout = P.immersiveLayout(blocks(), 2.5, 10);
+  const layout = P.immersiveLayout(blocks(), 2.5, 10, FRAME);
   assert.equal(layout.selected, 1);
   const current = layout.blocks.find(b => b.current);
   assert.equal(current.index, 1);
-  assert.equal(Math.round(current.top), P.IMMERSIVE.lyrics.focus);
+  assert.equal(Math.round(current.top), FRAME.focus);
   assert.equal(current.blur, 0);
   assert.equal(current.fill, 0.25);
   const past = layout.blocks.find(b => b.index === 0);
@@ -52,9 +80,18 @@ test('immersive layout scrolls the current line to the focus and dims the rest',
 
 test('immersive scroll eases over 0.3 s between lines', () => {
   const b = blocks();
-  const before = P.immersiveLayout(b, 1.99, 10).anchor;
-  const middle = P.immersiveLayout(b, 2.1, 10).anchor;
-  const after = P.immersiveLayout(b, 2.4, 10).anchor;
+  const before = P.immersiveLayout(b, 1.99, 10, FRAME).anchor;
+  const middle = P.immersiveLayout(b, 2.1, 10, FRAME).anchor;
+  const after = P.immersiveLayout(b, 2.4, 10, FRAME).anchor;
   assert.ok(before < middle && middle < after);
   assert.equal(after, b[1].offset);
+});
+
+test('record speed 0 means 不旋转', () => {
+  const V = require('../../web/js/lib/vinyl-theme.js');
+  assert.equal(V.normalizeSecondsPerTurn(0), 0);
+  assert.equal(V.normalizeSecondsPerTurn('0'), 0);
+  assert.equal(V.normalizeSecondsPerTurn(null), 40);
+  assert.equal(V.normalizeSecondsPerTurn(undefined), 40);
+  assert.equal(V.rotationAngle(12.3, 0), 0);
 });

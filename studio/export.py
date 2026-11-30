@@ -19,18 +19,18 @@ from PIL import Image, ImageDraw
 from .ass import write_alpha_ass, write_ass
 from .common import canvas_size, font_face, theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
+from .portrait import COVER_RADIUS
 from .layers import SCHEMA, LayoutRenderer, ambient_blur, clip_to_box, group_box, normalize_layout, transform_layer
 
 VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
 STILL_FPS = 30   # audio + cover: only ASS and the rotating record move
 
 # Where the animated cover sits for each theme: (x, y, width, height), radius (-1 = circle).
-# 流光播放器 takes its cover area from the free layout instead.
+# 流光播放器 and 沉浸歌词 take their cover area from the free layout instead.
 COVER_BOXES = {
     "hydrogen-player": ((78, 130, 420, 420), 0),
     "center-record": ((800, 250, 320, 320), -1),
     "vinyl-player": ((400, 360, 300, 300), -1),
-    "immersive-lyrics": ((86, 120, 190, 190), 14),
     "turntable-player": ((340, 367, 400, 400), -1),
 }
 ROTATING_COVER = ("vinyl-player", "center-record", "turntable-player")
@@ -40,6 +40,8 @@ def cover_box(project: dict, layout: dict) -> tuple[tuple[int, int, int, int], i
     theme = theme_of(project)
     if theme == "flow-player":
         return tuple(round(v) for v in group_box(project, "cover", layout)), 12
+    if theme == "immersive-lyrics":
+        return tuple(round(v) for v in group_box(project, "cover", layout)), COVER_RADIUS
     return COVER_BOXES[theme]
 
 
@@ -108,7 +110,7 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
             image.paste((0, 0, 0, 0), (x, y, x + width, y + height), mask)
             if theme == "vinyl-player":
                 ImageDraw.Draw(image).ellipse((399, 359, 701, 661), outline=(241, 230, 208, 188), width=5)
-        if bounds[key].get("resizable"):
+        if bounds[key].get("resizable") and bounds[key].get("clip", True):
             image = clip_to_box(image, group_box(project, key, layout))
         name = f"layout-layer-{key}.png"
         transform_layer(image, bounds[key], transform).save(path / name)
@@ -265,8 +267,8 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
             else:
                 graph.append(f"[{inputs['cover_source']}:v]format=rgb24[cover_pixels]")
             src = "cover_pixels"
-            if theme in ROTATING_COVER:
-                period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
+            period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
+            if theme in ROTATING_COVER and period:
                 graph.append(f"[{src}]rotate=2*PI*t/{period:g}:ow={width}:oh={height}:fillcolor=black[cover_rotated]")
                 src = "cover_rotated"
             graph.append(f"[{inputs['mask']}:v]format=gray[cover_mask]")

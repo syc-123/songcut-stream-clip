@@ -71,10 +71,10 @@ REGIONS = {
 # Portrait themes are 1080x1920.
 REGIONS["immersive-lyrics"] = {"cover": (86, 120, 190, 190), "info": (316, 140, 678, 130),
                                "lyrics": (86, 380, 908, 1040), "progress": (86, 1530, 908, 90),
-                               "controls": (220, 1680, 640, 130)}
+                               "controls": (220, 1680, 640, 130), "footer": (594, 1840, 400, 60)}
 REGIONS["turntable-player"] = {"deck": (83, 130, 914, 880), "label": (360, 387, 360, 360), "info": (83, 1110, 914, 170),
                                "lyrics": (83, 1330, 914, 140), "progress": (83, 1590, 914, 100),
-                               "controls": (240, 1690, 600, 200)}
+                               "controls": (240, 1690, 600, 200), "footer": (640, 1840, 357, 60)}
 # Moments to compare: a still line, the middle of a 0.3 s transition, and later.
 MOMENTS = (0.3, 0.72, 1.6)
 
@@ -103,7 +103,7 @@ def projects():
     yield "center-record", {"theme": "center-record", "title": "测试歌曲", "artist": "主播",
                             "coverData": cover, "visualSource": "cover", "lyrics": LYRICS}
     for theme in ("immersive-lyrics", "turntable-player"):
-        yield theme, {"theme": theme, "title": "测试歌曲", "artist": "主播",
+        yield theme, {"theme": theme, "title": "测试歌曲", "artist": "主播", "footer": "页脚 FOOTER",
                       "coverData": cover, "visualSource": "cover", "lyrics": LYRICS}
 
 
@@ -192,7 +192,41 @@ class ParityTests(unittest.TestCase):
         regions = {key: (x + offsets[key][0], y + offsets[key][1], w, h) for key, (x, y, w, h) in boxes.items()}
         self.compare([("flow-player", project)], "report-custom.json", regions, tag="custom")
 
-    def compare(self, items, report_name, regions=None, tag=""):
+    def test_custom_portrait_layouts_match_export(self):
+        """竖屏主题 with moved / resized areas, other text sizes, a chosen font and options."""
+        installed = system_fonts()
+        family = next((f for f in ("KaiTi", "SimHei", "Noto Serif CJK SC") if f in installed), "")
+        layouts = {
+            "immersive-lyrics": {
+                "cover": {"width": 260, "height": 160}, "info": {"x": 40, "font": family, "sizes": {"title": 56, "artist": 30}},
+                "lyrics": {"y": 60, "width": 800, "height": 900, "font": family, "sizes": {"main": 60, "translation": 30},
+                           "options": {"activeScale": 130, "lineSpacing": 150}},
+                "progress": {"y": -40, "width": 700, "sizes": {"current": 40, "remaining": 28}},
+                "controls": {"width": 480, "height": 100}, "footer": {"x": -300, "font": family, "sizes": {"footer": 36}}},
+            "turntable-player": {
+                "deck": {"x": 40, "y": 30, "scale": .9}, "cover": {"x": 40, "y": 30, "scale": .9},
+                "arm": {"visible": False},
+                "info": {"y": -60, "font": family, "sizes": {"title": 60, "artist": 40}},
+                "lyrics": {"y": -40, "width": 700, "font": family, "sizes": {"main": 54, "translation": 28}},
+                "progress": {"width": 700, "sizes": {"current": 28, "total": 40}},
+                "controls": {"width": 480, "height": 140}, "footer": {"x": -500, "sizes": {"footer": 34}}},
+        }
+        items = []
+        for theme, project in projects():
+            if theme in layouts:
+                items.append((theme, dict(project, footer="页脚 FOOTER", layouts={theme: layouts[theme]})))
+        regions = {}
+        for theme, project in items:
+            regions[theme] = {}
+            for key, value in layouts[theme].items():
+                if value.get("visible") is False:
+                    continue
+                x, y, w, h = group_box(project, key)
+                scale = value.get("scale", 1)
+                regions[theme][key] = (x + value.get("x", 0), y + value.get("y", 0), w * scale, h * scale)
+        self.compare(items, "report-custom-portrait.json", regions, tag="custom", per_theme=True)
+
+    def compare(self, items, report_name, regions=None, tag="", per_theme=False):
         report = {}
         for theme, project in items:
             with self.subTest(theme=theme):
@@ -210,7 +244,8 @@ class ParityTests(unittest.TestCase):
                     preview.save(OUTPUT / f"{name}-preview.png")
                     exported.save(OUTPUT / f"{name}-export.png")
                     ImageChops.difference(preview, exported).save(OUTPUT / f"{name}-diff.png")
-                    for region, box in (regions or REGIONS[theme]).items():
+                    boxes = (regions[theme] if per_theme else regions) if regions else REGIONS[theme]
+                    for region, box in boxes.items():
                         score = region_difference(preview, exported, box)
                         report[f"{name}/{region}"] = round(score, 2)
                         if score > TOLERANCE:

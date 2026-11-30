@@ -1,5 +1,7 @@
 // Portrait (1080x1920) themes: 沉浸歌词 and 唱机.
 // Geometry lives in web/js/lib/portrait-themes.js; export counterpart: studio/portrait.py.
+// Every element is a free-layout group (web/layout-schema.json): drawn inside its area,
+// in its chosen font and text sizes, then moved / scaled by layout.drawGroup.
 
 import { ctx, coverFrame } from "./dom.js";
 import { state, mediaDuration, isPlaying, videoIsSelected } from "./state.js";
@@ -7,9 +9,9 @@ import { sortedLyrics, parseTime, formatTime } from "./project.js";
 import { fitText, drawCover } from "./render-common.js";
 
 const P = window.SongcutPortrait;
+const layout = window.SongcutLayout;
 const hydrogenTheme = window.SongcutHydrogenTheme;
 const vinylTheme = window.SongcutVinylTheme;
-const SANS = "'Microsoft YaHei','Noto Sans CJK SC',sans-serif";
 const W = P.SIZE.width, H = P.SIZE.height;
 
 const backdrop = document.createElement("canvas");
@@ -21,6 +23,9 @@ let backdropKey = "";
 const rgb = hex => hex.slice(1).match(/../g).map(value => parseInt(value, 16));
 const mix = (a, b, f) => a.map((v, i) => Math.round(v + (b[i] - v) * f));
 const css = (color, alpha = 1) => `rgba(${color.join(",")},${alpha})`;
+const sizesOf = (project, id) => Object.fromEntries(Object.keys(layout.groups(project.theme)[id]?.texts || {})
+  .map(key => [key, layout.textSize(project, id, key)]));
+const fontFor = (project, id, key, weight = 400, scale = 1) => layout.cssFont(project, id, key, weight, scale);
 
 /** Cover image used for the blurred backdrop (none while the video is the picture source). */
 function backdropImage() {
@@ -48,11 +53,14 @@ function drawImmersiveBackdrop(project) {
   ctx.drawImage(backdrop, 0, 0, W, H);
 }
 
-function drawRoundedCover(x, y, size, radius) {
+/** The cover in a width x height area: centre of the square picture, rounded corners. */
+function drawAreaCover(b, radius) {
+  const side = Math.max(b.width, b.height);
   ctx.save();
-  ctx.beginPath(); ctx.roundRect(x, y, size, size, radius); ctx.clip();
-  ctx.fillStyle = "#172631"; ctx.fillRect(x, y, size, size);
-  ctx.translate(x, y); ctx.scale(size / coverFrame.size, size / coverFrame.size);
+  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.width, b.height, radius); ctx.clip();
+  ctx.fillStyle = "#172631"; ctx.fillRect(b.x, b.y, b.width, b.height);
+  ctx.translate(b.x + (b.width - side) / 2, b.y + (b.height - side) / 2);
+  ctx.scale(side / coverFrame.size, side / coverFrame.size);
   drawCover(0, 0, coverFrame.size);
   ctx.restore();
 }
@@ -68,77 +76,107 @@ function drawPlayPause(x, y, scale, color, playing) {
   }
 }
 
+function drawInfo(project, color, artistColor) {
+  layout.drawGroup(ctx, project, "info", b => {
+    const g = P.infoLayout(project.theme, b, sizesOf(project, "info"));
+    ctx.fillStyle = color; ctx.font = fontFor(project, "info", "title", project.theme === "turntable-player" ? 600 : 700);
+    ctx.fillText(fitText(project.title || "未命名歌曲", g.width), g.x, g.titleBaseline);
+    ctx.fillStyle = artistColor; ctx.font = fontFor(project, "info", "artist");
+    ctx.fillText(fitText(project.artist || "未填写主播", g.width), g.x, g.artistBaseline);
+  });
+}
+
+function drawFooter(project, color) {
+  layout.drawGroup(ctx, project, "footer", b => {
+    if (!project.footer) return;
+    const g = P.footerLayout(b, layout.textSize(project, "footer", "footer"));
+    ctx.font = fontFor(project, "footer", "footer");
+    ctx.fillStyle = color; ctx.textAlign = "right";
+    ctx.fillText(fitText(project.footer, g.width), g.right, g.baseline);
+    ctx.textAlign = "left";
+  });
+}
+
 /** 沉浸歌词: blurred colour backdrop, small cover, big scrolling lyrics with word fill. */
 export function drawImmersive() {
-  const project = state.project, I = P.IMMERSIVE, L = I.lyrics;
+  const project = state.project;
   const now = state.currentTime, total = mediaDuration();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1; ctx.filter = "none";
   drawImmersiveBackdrop(project);
 
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
-  ctx.fillStyle = "#172631"; ctx.beginPath(); ctx.roundRect(I.cover.x, I.cover.y, I.cover.size, I.cover.size, I.cover.radius); ctx.fill();
-  ctx.restore();
-  drawRoundedCover(I.cover.x, I.cover.y, I.cover.size, I.cover.radius);
+  layout.drawGroup(ctx, project, "cover", b => {
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = 24; ctx.shadowOffsetY = 8;
+    ctx.fillStyle = "#172631"; ctx.beginPath(); ctx.roundRect(b.x, b.y, b.width, b.height, P.COVER_RADIUS); ctx.fill();
+    ctx.restore();
+    drawAreaCover(b, P.COVER_RADIUS);
+  });
+  drawInfo(project, "rgba(255,255,255,.95)", "rgba(255,255,255,.6)");
 
-  ctx.fillStyle = "rgba(255,255,255,.95)"; ctx.font = `700 ${I.title.size}px ${SANS}`;
-  ctx.fillText(fitText(project.title || "未命名歌曲", I.title.width), I.title.x, I.title.baseline);
-  ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.font = `400 ${I.artist.size}px ${SANS}`;
-  ctx.fillText(fitText(project.artist || "未填写主播", I.artist.width), I.artist.x, I.artist.baseline);
-
-  const mainFont = `700 ${L.size}px ${SANS}`, translationFont = `400 ${L.translationSize}px ${SANS}`;
-  const measure = font => text => { ctx.font = font; return ctx.measureText(text).width; };
-  const lines = sortedLyrics(project);
-  ctx.save();
-  ctx.beginPath(); ctx.rect(0, L.clipTop, W, L.clipBottom - L.clipTop); ctx.clip();
-  if (!lines.length) {
-    ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.font = mainFont;
-    ctx.fillText("导入歌词后，会在这里逐句显示", L.x, L.focus + L.ascent);
-  }
-  const blocks = P.immersiveBlocks(lines, parseTime, measure(mainFont), measure(translationFont), hydrogenTheme.wrapText);
-  for (const block of P.immersiveLayout(blocks, now, total).blocks) {
-    ctx.font = mainFont;
-    const fills = block.current ? P.rowFills(block.rows.map(row => ctx.measureText(row).width), block.fill) : [];
-    block.rows.forEach((row, r) => {
-      const baseline = block.top + L.ascent + r * L.row;
-      if (block.current) {
-        ctx.globalAlpha = block.alpha; ctx.filter = "none";
-        ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.fillText(row, L.x, baseline);
-        if (fills[r] > 0) {
-          ctx.save(); ctx.beginPath(); ctx.rect(L.x, block.top + r * L.row, fills[r], L.row); ctx.clip();
-          ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline); ctx.restore();
+  layout.drawGroup(ctx, project, "lyrics", b => {
+    const L = P.lyricFrame(project.theme, b, sizesOf(project, "lyrics"),
+      { activeScale: layout.optionOf(project, "lyrics", "activeScale"), lineSpacing: layout.optionOf(project, "lyrics", "lineSpacing") });
+    const zoom = L.activeSize / L.size;
+    const activeFont = fontFor(project, "lyrics", "main", 700, zoom), idleFont = fontFor(project, "lyrics", "main", 700);
+    const translationFont = fontFor(project, "lyrics", "translation");
+    const measure = font => text => { ctx.font = font; return ctx.measureText(text).width; };
+    const lines = sortedLyrics(project);
+    if (!lines.length) {
+      ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.font = idleFont;
+      ctx.fillText(fitText("导入歌词后，会在这里逐句显示", L.width), L.x, L.focus + L.ascent);
+    }
+    const blocks = P.immersiveBlocks(lines, parseTime, measure(activeFont), measure(translationFont), hydrogenTheme.wrapText, L);
+    for (const block of P.immersiveLayout(blocks, now, total, L).blocks) {
+      ctx.font = block.current ? activeFont : idleFont;
+      const fills = block.current ? P.rowFills(block.rows.map(row => ctx.measureText(row).width), block.fill) : [];
+      block.rows.forEach((row, r) => {
+        const baseline = block.top + L.ascent + r * L.row;
+        ctx.globalAlpha = block.alpha;
+        if (block.current) {
+          ctx.filter = "none";
+          ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.fillText(row, L.x, baseline);
+          if (fills[r] > 0) {
+            ctx.save(); ctx.beginPath(); ctx.rect(L.x, block.top + r * L.row, fills[r], L.row); ctx.clip();
+            ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline); ctx.restore();
+          }
+        } else {
+          ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
+          ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline);
         }
-      } else {
-        ctx.globalAlpha = block.alpha; ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
-        ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline);
+      });
+      if (block.translation) {
+        ctx.font = translationFont; ctx.fillStyle = "rgba(255,255,255,.7)";
+        ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
+        ctx.fillText(block.translation, L.x, block.top + block.rows.length * L.row + L.translationOffset);
       }
-    });
-    if (block.translation) {
-      ctx.font = translationFont; ctx.fillStyle = "rgba(255,255,255,.7)";
-      ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
-      ctx.fillText(block.translation, L.x, block.top + block.rows.length * L.row + 44);
     }
-  }
-  ctx.restore();
-  ctx.globalAlpha = 1; ctx.filter = "none";
+    ctx.globalAlpha = 1; ctx.filter = "none";
+  });
 
-  const G = I.progress, progress = Math.min(1, now / Math.max(total, 1));
-  ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.beginPath(); ctx.roundRect(G.x, G.y, G.width, G.height, G.height / 2); ctx.fill();
-  ctx.fillStyle = "rgba(255,255,255,.72)"; ctx.fillRect(G.x, G.y, G.width * progress, G.height);
-  ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.font = `400 ${G.timeSize}px ${SANS}`;
-  ctx.fillText(formatTime(now), G.x, G.timeBaseline);
-  ctx.textAlign = "right"; ctx.fillText("−" + formatTime(Math.max(0, total - now)), G.x + G.width, G.timeBaseline);
-  ctx.textAlign = "left";
+  layout.drawGroup(ctx, project, "progress", b => {
+    const G = P.progressLayout(project.theme, b, sizesOf(project, "progress"));
+    const progress = Math.min(1, now / Math.max(total, 1));
+    ctx.fillStyle = "rgba(255,255,255,.22)"; ctx.beginPath(); ctx.roundRect(G.x, G.y, G.width, G.height, G.height / 2); ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,.72)"; ctx.fillRect(G.x, G.y, G.width * progress, G.height);
+    ctx.fillStyle = "rgba(255,255,255,.55)";
+    ctx.font = fontFor(project, "progress", "current"); ctx.fillText(formatTime(now), G.x, G.timeBaseline);
+    ctx.font = fontFor(project, "progress", "remaining"); ctx.textAlign = "right";
+    ctx.fillText("−" + formatTime(Math.max(0, total - now)), G.x + G.width, G.timeBaseline);
+    ctx.textAlign = "left";
+  });
 
-  const C = I.controls;
-  ctx.fillStyle = "#ffffff";
-  for (const [x, dir] of [[C.prev, -1], [C.next, 1]]) {
-    for (const shift of [0, 52]) {
-      const tip = x + dir * (52 - shift), back = x - dir * shift;
-      ctx.beginPath(); ctx.moveTo(back, C.y - 30); ctx.lineTo(back, C.y + 30); ctx.lineTo(tip, C.y); ctx.closePath(); ctx.fill();
+  layout.drawGroup(ctx, project, "controls", b => {
+    const C = P.controlsLayout(project.theme, b), k = C.scale;
+    ctx.fillStyle = "#ffffff";
+    for (const [x, dir] of [[C.prev, -1], [C.next, 1]]) {
+      for (const shift of [0, 52]) {
+        const tip = x + dir * (52 - shift) * k, back = x - dir * shift * k;
+        ctx.beginPath(); ctx.moveTo(back, C.y - 30 * k); ctx.lineTo(back, C.y + 30 * k); ctx.lineTo(tip, C.y); ctx.closePath(); ctx.fill();
+      }
     }
-  }
-  drawPlayPause(C.play, C.y, 1, "#ffffff", isPlaying());
+    drawPlayPause(C.play, C.y, k, "#ffffff", isPlaying());
+  });
+  drawFooter(project, "rgba(255,255,255,.55)");
 }
 
 /** 唱机: light backdrop with a colour tint, silver turntable, spinning cover, one-line lyric. */
@@ -151,7 +189,77 @@ export function drawTurntable() {
   background.addColorStop(0, "#f7f7f8"); background.addColorStop(.5, "#f2f1f0"); background.addColorStop(1, css(tint));
   ctx.fillStyle = background; ctx.fillRect(0, 0, W, H);
 
-  const D = T.deck;
+  layout.drawGroup(ctx, project, "deck", () => drawDeck(T));
+  layout.drawGroup(ctx, project, "cover", () => {
+    const Q = T.platter;
+    ctx.fillStyle = "#121214"; ctx.beginPath(); ctx.arc(Q.cx, Q.cy, Q.vinyl, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 1;
+    for (let r = 222; r < Q.vinyl - 6; r += 6) {
+      ctx.strokeStyle = r % 30 === 0 ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.03)";
+      ctx.beginPath(); ctx.arc(Q.cx, Q.cy, r, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.fillStyle = "#1b1b1d"; ctx.beginPath(); ctx.arc(Q.cx, Q.cy, Q.rim, 0, Math.PI * 2); ctx.fill();
+    const Lb = T.label;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(Lb.cx, Lb.cy, Lb.radius, 0, Math.PI * 2); ctx.clip();
+    ctx.translate(Lb.cx, Lb.cy); ctx.rotate(vinylTheme.rotationAngle(now, project.vinylSecondsPerTurn)); ctx.translate(-Lb.cx, -Lb.cy);
+    ctx.translate(Lb.x, Lb.y); ctx.scale(Lb.size / coverFrame.size, Lb.size / coverFrame.size);
+    drawCover(0, 0, coverFrame.size);
+    ctx.restore();
+  });
+  layout.drawGroup(ctx, project, "arm", () => drawArm(T));
+  drawInfo(project, "#141414", "#5f5f5f");
+
+  layout.drawGroup(ctx, project, "lyrics", b => {
+    const Y = P.lyricFrame(project.theme, b, sizesOf(project, "lyrics"));
+    const lines = sortedLyrics(project), times = lines.map(line => parseTime(line.time));
+    const index = P.activeLine(times, now);
+    ctx.font = fontFor(project, "lyrics", "main");
+    if (!lines.length) {
+      ctx.fillStyle = "#b8b8b8"; ctx.fillText(fitText("导入歌词后，会在这里逐句显示", Y.width), Y.x, Y.baseline);
+    } else if (index >= 0) {
+      const text = fitText(lines[index].text || "（空白歌词）", Y.width);
+      const filled = ctx.measureText(text).width * P.lineFill(times, index, now, total);
+      ctx.fillStyle = "#b8b8b8"; ctx.fillText(text, Y.x, Y.baseline);
+      if (filled > 0) {
+        ctx.save(); ctx.beginPath(); ctx.rect(Y.x, Y.baseline - Y.size * 1.2, filled, Y.size * 1.6); ctx.clip();
+        ctx.fillStyle = "#141414"; ctx.fillText(text, Y.x, Y.baseline); ctx.restore();
+      }
+      if (lines[index].translation) {
+        ctx.fillStyle = "#8a8a8a"; ctx.font = fontFor(project, "lyrics", "translation");
+        ctx.fillText(fitText(lines[index].translation, Y.width), Y.x, Y.translationBaseline);
+      }
+    }
+  });
+
+  layout.drawGroup(ctx, project, "progress", b => {
+    const G = P.progressLayout(project.theme, b, sizesOf(project, "progress"));
+    const progress = Math.min(1, now / Math.max(total, 1));
+    ctx.fillStyle = "#cfcfcf"; ctx.fillRect(G.x, G.y, G.width, G.height);
+    ctx.fillStyle = "#1f1f1f"; ctx.fillRect(G.x, G.y, G.width * progress, G.height);
+    ctx.fillStyle = "#111111"; ctx.beginPath(); ctx.arc(G.x + G.width * progress, G.y + G.height / 2, G.knob, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#707070";
+    ctx.font = fontFor(project, "progress", "current"); ctx.fillText(formatTime(now), G.x, G.timeBaseline);
+    ctx.font = fontFor(project, "progress", "total"); ctx.textAlign = "right";
+    ctx.fillText(formatTime(total), G.x + G.width, G.timeBaseline); ctx.textAlign = "left";
+  });
+
+  layout.drawGroup(ctx, project, "controls", b => {
+    const C = P.controlsLayout(project.theme, b), k = C.scale;
+    ctx.fillStyle = "#151515"; ctx.beginPath(); ctx.arc(C.play, C.y, C.playRadius, 0, Math.PI * 2); ctx.fill();
+    drawPlayPause(C.play + (isPlaying() ? 0 : 4 * k), C.y, .8 * k, "#ffffff", isPlaying());
+    ctx.fillStyle = "#151515";
+    ctx.fillRect(C.prev - 34 * k, C.y - 32 * k, 10 * k, 64 * k);
+    ctx.beginPath(); ctx.moveTo(C.prev + 30 * k, C.y - 34 * k); ctx.lineTo(C.prev + 30 * k, C.y + 34 * k); ctx.lineTo(C.prev - 22 * k, C.y); ctx.closePath(); ctx.fill();
+    ctx.fillRect(C.next + 24 * k, C.y - 32 * k, 10 * k, 64 * k);
+    ctx.beginPath(); ctx.moveTo(C.next - 30 * k, C.y - 34 * k); ctx.lineTo(C.next - 30 * k, C.y + 34 * k); ctx.lineTo(C.next + 22 * k, C.y); ctx.closePath(); ctx.fill();
+  });
+  drawFooter(project, "#8a8a8a");
+}
+
+/** Deck body, platter ring, lever, light and pitch slider. */
+function drawDeck(T) {
+  const D = T.deck, Q = T.platter;
   ctx.save();
   ctx.shadowColor = "rgba(0,0,0,.18)"; ctx.shadowBlur = 40; ctx.shadowOffsetY = 18;
   const deck = ctx.createLinearGradient(D.x, D.y, D.x + D.width, D.y + D.height);
@@ -160,71 +268,17 @@ export function drawTurntable() {
   ctx.restore();
   ctx.strokeStyle = "rgba(0,0,0,.08)"; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.roundRect(D.x, D.y, D.width, D.height, D.radius); ctx.stroke();
-
-  const Q = T.platter;
   const ring = ctx.createLinearGradient(Q.cx - Q.ring, Q.cy - Q.ring, Q.cx + Q.ring, Q.cy + Q.ring);
   ring.addColorStop(0, "#c6c8cb"); ring.addColorStop(1, "#8f9194");
   ctx.fillStyle = ring; ctx.beginPath(); ctx.arc(Q.cx, Q.cy, Q.ring, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#121214"; ctx.beginPath(); ctx.arc(Q.cx, Q.cy, Q.vinyl, 0, Math.PI * 2); ctx.fill();
-  ctx.lineWidth = 1;
-  for (let r = 222; r < Q.vinyl - 6; r += 6) {
-    ctx.strokeStyle = r % 30 === 0 ? "rgba(255,255,255,.07)" : "rgba(255,255,255,.03)";
-    ctx.beginPath(); ctx.arc(Q.cx, Q.cy, r, 0, Math.PI * 2); ctx.stroke();
-  }
-  ctx.fillStyle = "#1b1b1d"; ctx.beginPath(); ctx.arc(Q.cx, Q.cy, Q.rim, 0, Math.PI * 2); ctx.fill();
-  const Lb = T.label;
-  ctx.save();
-  ctx.beginPath(); ctx.arc(Lb.cx, Lb.cy, Lb.radius, 0, Math.PI * 2); ctx.clip();
-  ctx.translate(Lb.cx, Lb.cy); ctx.rotate(vinylTheme.rotationAngle(now, project.vinylSecondsPerTurn)); ctx.translate(-Lb.cx, -Lb.cy);
-  ctx.translate(Lb.x, Lb.y); ctx.scale(Lb.size / coverFrame.size, Lb.size / coverFrame.size);
-  drawCover(0, 0, coverFrame.size);
-  ctx.restore();
-  drawTurntableDetails(T);
-
-  ctx.fillStyle = "#141414"; ctx.font = `600 ${T.title.size}px ${SANS}`;
-  ctx.fillText(fitText(project.title || "未命名歌曲", T.title.width), T.title.x, T.title.baseline);
-  ctx.fillStyle = "#5f5f5f"; ctx.font = `400 ${T.artist.size}px ${SANS}`;
-  ctx.fillText(fitText(project.artist || "未填写主播", T.artist.width), T.artist.x, T.artist.baseline);
-
-  const Y = T.lyric, lines = sortedLyrics(project), times = lines.map(line => parseTime(line.time));
-  const index = P.activeLine(times, now);
-  ctx.font = `400 ${Y.size}px ${SANS}`;
-  if (!lines.length) {
-    ctx.fillStyle = "#b8b8b8"; ctx.fillText("导入歌词后，会在这里逐句显示", Y.x, Y.baseline);
-  } else if (index >= 0) {
-    const text = fitText(lines[index].text || "（空白歌词）", Y.width);
-    const filled = ctx.measureText(text).width * P.lineFill(times, index, now, total);
-    ctx.fillStyle = "#b8b8b8"; ctx.fillText(text, Y.x, Y.baseline);
-    if (filled > 0) {
-      ctx.save(); ctx.beginPath(); ctx.rect(Y.x, Y.baseline - Y.size * 1.2, filled, Y.size * 1.6); ctx.clip();
-      ctx.fillStyle = "#141414"; ctx.fillText(text, Y.x, Y.baseline); ctx.restore();
-    }
-    if (lines[index].translation) {
-      ctx.fillStyle = "#8a8a8a"; ctx.font = `400 ${Y.translationSize}px ${SANS}`;
-      ctx.fillText(fitText(lines[index].translation, Y.width), Y.x, Y.translationBaseline);
-    }
-  }
-
-  const G = T.progress, progress = Math.min(1, now / Math.max(total, 1));
-  ctx.fillStyle = "#cfcfcf"; ctx.fillRect(G.x, G.y, G.width, G.height);
-  ctx.fillStyle = "#1f1f1f"; ctx.fillRect(G.x, G.y, G.width * progress, G.height);
-  ctx.fillStyle = "#111111"; ctx.beginPath(); ctx.arc(G.x + G.width * progress, G.y + G.height / 2, G.knob, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#707070"; ctx.font = `400 ${G.timeSize}px ${SANS}`;
-  ctx.fillText(formatTime(now), G.x, G.timeBaseline);
-  ctx.textAlign = "right"; ctx.fillText(formatTime(total), G.x + G.width, G.timeBaseline); ctx.textAlign = "left";
-
-  const C = T.controls;
-  ctx.fillStyle = "#151515"; ctx.beginPath(); ctx.arc(C.play, C.y, C.playRadius, 0, Math.PI * 2); ctx.fill();
-  drawPlayPause(C.play + (isPlaying() ? 0 : 4), C.y, .8, "#ffffff", isPlaying());
-  ctx.fillStyle = "#151515";
-  ctx.fillRect(C.prev - 34, C.y - 32, 10, 64);
-  ctx.beginPath(); ctx.moveTo(C.prev + 30, C.y - 34); ctx.lineTo(C.prev + 30, C.y + 34); ctx.lineTo(C.prev - 22, C.y); ctx.closePath(); ctx.fill();
-  ctx.fillRect(C.next + 24, C.y - 32, 10, 64);
-  ctx.beginPath(); ctx.moveTo(C.next - 30, C.y - 34); ctx.lineTo(C.next - 30, C.y + 34); ctx.lineTo(C.next + 22, C.y); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#44b553"; ctx.beginPath(); ctx.arc(152, 830, 18, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#2b2b2b"; ctx.beginPath(); ctx.roundRect(136, 864, 32, 92, 16); ctx.fill();
+  ctx.fillStyle = "#2f2f2f"; ctx.beginPath(); ctx.roundRect(872, 860, 48, 120, 10); ctx.fill();
+  ctx.fillStyle = "#5a5a5c"; ctx.fillRect(880, 900, 32, 22);
 }
 
-/** Tonearm, lever and pitch slider of the turntable (static decoration). */
-function drawTurntableDetails(T) {
+/** Tonearm with its pivot and head. */
+function drawArm(T) {
   const A = T.arm;
   ctx.fillStyle = "#6c6e71"; ctx.beginPath(); ctx.roundRect(A.pivotX - 26, 100, 52, 48, 8); ctx.fill();
   ctx.save();
@@ -239,19 +293,14 @@ function drawTurntableDetails(T) {
   ctx.fillStyle = "#2c2c2e"; ctx.beginPath(); ctx.arc(A.pivotX, A.pivotY, 72, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#9b9da0"; ctx.beginPath(); ctx.arc(A.pivotX, A.pivotY, 46, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = "#c9cbce"; ctx.beginPath(); ctx.arc(A.pivotX, A.pivotY, 22, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#44b553"; ctx.beginPath(); ctx.arc(152, 830, 18, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#2b2b2b"; ctx.beginPath(); ctx.roundRect(136, 864, 32, 92, 16); ctx.fill();
-  ctx.fillStyle = "#2f2f2f"; ctx.beginPath(); ctx.roundRect(872, 860, 48, 120, 10); ctx.fill();
-  ctx.fillStyle = "#5a5a5c"; ctx.fillRect(880, 900, 32, 22);
 }
 
-/** Where the picture can be dragged / zoomed in the portrait themes. */
+/** Where the picture can be dragged / zoomed in the portrait themes (unscaled coordinates). */
 export function portraitCoverFrame(theme) {
   if (theme === "immersive-lyrics") {
-    const c = P.IMMERSIVE.cover;
-    return { x: c.x, y: c.y, size: c.size };
+    const b = layout.box(state.project, "cover");
+    return { x: b.x, y: b.y, width: b.width, height: b.height, size: Math.max(b.width, b.height) };
   }
   const l = P.TURNTABLE.label;
   return { cx: l.cx, cy: l.cy, radius: l.radius, size: l.size, x: l.x, y: l.y };
 }
-

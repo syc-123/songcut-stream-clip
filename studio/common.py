@@ -193,6 +193,9 @@ def format_time(seconds: float) -> str:
 
 
 def vinyl_seconds_per_turn(value) -> float:
+    """Seconds per record turn, 5-80; 0 means the record does not turn (不旋转)."""
+    if isinstance(value, (int, float, str)) and not isinstance(value, bool) and str(value).strip() in ("0", "0.0"):
+        return 0.0
     try:
         seconds = float(value)
     except (TypeError, ValueError):

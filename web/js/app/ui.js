@@ -38,15 +38,14 @@ export function updateThemeControls() {
   // Record speed: 居中唱片 and 唱机 share the setting with 黑胶歌词.
   el["center-record-controls"].classList.toggle("hidden", !["center-record", "turntable-player"].includes(theme));
   el["center-record-title"].textContent = theme === "turntable-player" ? "唱机" : "居中唱片";
-  el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
-  el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+  updateRecordSpeed("center-record");
   const portrait = window.SongcutPortrait.isPortrait(theme);
   el["canvas-eyebrow"].textContent = portrait ? "LIVE CANVAS / 9:16 竖屏" : "LIVE CANVAS / 16:9";
   const layoutSupported = Object.keys(window.SongcutLayout.groups(theme)).length > 0;
   const themeName = el["theme-select"].selectedOptions[0]?.textContent || "当前";
   el["layout-toolbar-hint"].textContent = layoutSupported
     ? "点“编辑排版”后，可拖动画面元素、拖右下角等比缩放"
-    : `“${themeName}”主题不支持自由排版；流光播放器、黑胶歌词、氢音播放器可以编辑。`;
+    : `“${themeName}”主题不支持自由排版；除居中唱片外的主题都可以编辑。`;
   el["layout-edit"].title = layoutSupported ? "进入 / 退出排版编辑" : "当前主题不支持自由排版";
   const chrome = THEME_CHROME[theme] || THEME_CHROME["flow-player"];
   document.querySelector('meta[name="theme-color"]').content = chrome[0];
@@ -54,6 +53,15 @@ export function updateThemeControls() {
   updateHydrogenControls();
   updateVinylBackgroundControls();
   updateVisualControls();
+}
+
+/** 唱片转速 slider + 不旋转 checkbox (prefix "vinyl" or "center-record"); 0 s/turn = 不旋转. */
+export function updateRecordSpeed(prefix) {
+  const seconds = state.project.vinylSecondsPerTurn;
+  el[prefix + "-still"].checked = seconds === 0;
+  el[prefix + "-speed"].disabled = seconds === 0;
+  if (seconds) el[prefix + "-speed"].value = String(seconds);
+  el[prefix + "-speed-value"].textContent = seconds ? `${seconds} 秒/圈` : "不旋转";
 }
 
 /** The 流光 blur slider shows the value of whichever background is on screen. */
@@ -143,8 +151,7 @@ export function updateVinylBackgroundControls() {
   el["vinyl-bg-video"].setAttribute("aria-pressed", String(!custom && !motion));
   el["vinyl-bg-image"].setAttribute("aria-pressed", String(custom && !motion));
   el["vinyl-bg-remove"].disabled = !project.vinylBackgroundData;
-  el["vinyl-speed"].value = String(project.vinylSecondsPerTurn);
-  el["vinyl-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+  updateRecordSpeed("vinyl");
   el["vinyl-bg-status"].textContent = motion ? "正在使用动态背景；可切换回取色渐变或背景图片。" : custom
     ? project.vinylBackgroundData ? "正在使用自定义背景图片。" : "请导入背景图片；当前暂用视频渐变。"
     : state.mediaKind === "video" ? state.vinylPaletteStatus : "未导入视频时使用内置深蓝渐变。";

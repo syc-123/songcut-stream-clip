@@ -12,7 +12,7 @@
    *  (px per text, keyed like schema "texts"). */
   function normalizeTransform(def, saved) {
     saved = saved && typeof saved === "object" ? saved : {};
-    const t = {x:clamp(finite(saved.x,0),-1920,1920), y:clamp(finite(saved.y,0),-1080,1080),
+    const t = {x:clamp(finite(saved.x,0),-1920,1920), y:clamp(finite(saved.y,0),-1920,1920),
       scale:clamp(finite(saved.scale,1),.25,2), visible:saved.visible !== false};
     if (def.resizable) {
       t.width = clamp(finite(saved.width, def.width), 20, 3840);
@@ -116,8 +116,8 @@
     ctx.save();
     try {
       ctx.translate(b.x+t.x,b.y+t.y);ctx.scale(t.scale,t.scale);ctx.translate(-b.x,-b.y);
-      // Resizable elements never paint outside their area.
-      if(def.resizable){ctx.beginPath();ctx.rect(b.x,b.y,b.width,b.height);ctx.clip();}
+      // Resizable elements never paint outside their area (unless the schema says clip: false).
+      if(def.resizable&&def.clip!==false){ctx.beginPath();ctx.rect(b.x,b.y,b.width,b.height);ctx.clip();}
       draw(box(project,id));
     }
     finally {ctx.restore();}
@@ -127,7 +127,7 @@
     const fields={x:$("layout-x"),y:$("layout-y"),scale:$("layout-scale"),visible:$("layout-visible"),width:$("layout-width"),height:$("layout-height")};
     const sizeFields=$("layout-size-fields"),textFields=$("layout-text-fields"),fontSelect=$("layout-font"),sizesBox=$("layout-text-sizes"),optionsBox=$("layout-text-options");
     let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="",fonts=[],textSignature="",sizeInputs={},optionInputs={};
-    const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>normalizeLayouts({[theme]:value})[theme],['flow-player','vinyl-player','hydrogen-player']);
+    const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>normalizeLayouts({[theme]:value})[theme],['flow-player','vinyl-player','hydrogen-player','immersive-lyrics','turntable-player']);
     const presetStatus=$("preset-status"),presetList=$("preset-list");
     const presetMessage=message=>{presetStatus.textContent=message;};
     function refreshPresets() {
@@ -139,7 +139,7 @@
       } catch(error) {presetMessage('无法读取布局预设：'+error.message);}
     }
 
-    const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*1920/r.width,y:(e.clientY-r.top)*1080/r.height};};
+    const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)*canvas.width/r.width,y:(e.clientY-r.top)*canvas.height/r.height};};
     function update(changes) {
       if(isLocked()) return;
       const p=getProject();p.layouts=normalizeLayouts(p.layouts);
@@ -156,6 +156,7 @@
         lastTheme=p.theme;lastSignature="";refreshPresets();
       }
       select.value=selected;
+      overlay.setAttribute("viewBox",`0 0 ${canvas.width} ${canvas.height}`);   // 16:9 or 9:16
       overlay.classList.toggle("hidden",!editing||!supported||locked);
       if(!supported) return;
       const t=transform(p,selected),def=defs[selected]||{};

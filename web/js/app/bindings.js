@@ -8,7 +8,7 @@ import { drawPreview } from "./render.js";
 import {
   status, updateThemeControls, updateHydrogenControls, refreshHydrogenPalette, applyVisualTransform,
   updateVisualControls, updateVinylBackgroundControls, loadVinylBackgroundData, sampleVinylBackground,
-  updateLyricDisplayButtons, loadCoverData
+  updateLyricDisplayButtons, loadCoverData, updateRecordSpeed
 } from "./ui.js";
 import { updateTransport, onTimeChange, cancelVideoFrameDraw, onMediaPlay, onMediaPause, setCurrentTime } from "./transport.js";
 import { vinylBackground } from "./backgrounds.js";
@@ -256,13 +256,21 @@ function bindVinylSettings() {
     updateVinylBackgroundControls();
     edited();
   };
-  for (const id of ["vinyl-speed", "center-record-speed"]) {
+  for (const prefix of ["vinyl", "center-record"]) {
+    const id = prefix + "-speed";
     el[id].addEventListener("input", () => {
       project().vinylSecondsPerTurn = vinylTheme.normalizeSecondsPerTurn(el[id].value);
-      el[id + "-value"].textContent = `${project().vinylSecondsPerTurn} 秒/圈`;
+      updateRecordSpeed(prefix);
       drawPreview();
     });
     el[id].addEventListener("change", saveDraft);
+    // 不旋转: 0 s/turn; unticking goes back to the slider's speed.
+    el[prefix + "-still"].addEventListener("change", () => {
+      project().vinylSecondsPerTurn = el[prefix + "-still"].checked ? 0 : vinylTheme.normalizeSecondsPerTurn(el[id].value);
+      updateRecordSpeed(prefix);
+      drawPreview();
+      saveDraft();
+    });
   }
   el["vinyl-bg-video"].addEventListener("click", () => useStillBackground("video-color"));
   el["vinyl-bg-image"].addEventListener("click", () => useStillBackground("custom-image"));

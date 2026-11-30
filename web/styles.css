@@ -112,6 +112,8 @@ canvas.is-panning{cursor:grabbing}
 .vinyl-speed-control label{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;font-weight:700}
 .vinyl-speed-control output{font-variant-numeric:tabular-nums;color:#b88b3e}
 .vinyl-speed-control input{width:100%;margin:11px 0 6px;accent-color:#d9b86c}
+.vinyl-speed-control .record-still{display:flex;justify-content:flex-start;gap:6px;font-weight:600;margin:0 0 6px}
+.vinyl-speed-control .record-still input{width:auto;margin:0}
 .vinyl-speed-control small{display:block;color:#79878e;font-size:11px;line-height:1.5}
 :is(body[data-theme="vinyl-player"],body[data-theme="center-record"]) .vinyl-speed-control{border-color:#4c6a93}
 :is(body[data-theme="vinyl-player"],body[data-theme="center-record"]) .vinyl-speed-control output{color:#ead299}
@@ -327,6 +329,5 @@ body[data-theme="flow-player"] #flow-background-controls label.button{display:in
 #layout-text-options:empty{display:none}
 #layout-panel [hidden]{display:none!important}
 /* Portrait (9:16) themes: keep the whole picture on screen. */
-body[data-orientation="portrait"] .canvas-stage{display:flex;justify-content:center}
-body[data-orientation="portrait"] canvas{aspect-ratio:9/16;width:auto;height:max(520px,calc(100vh - 300px));max-width:100%}
-body[data-orientation="portrait"] #layout-overlay{display:none}
+body[data-orientation="portrait"] .canvas-stage{width:fit-content;max-width:100%;margin:0 auto}
+body[data-orientation="portrait"] canvas{display:block;aspect-ratio:9/16;width:auto;height:max(520px,calc(100vh - 300px));max-width:100%}

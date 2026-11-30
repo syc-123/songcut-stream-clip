@@ -132,6 +132,38 @@ class SmokeTests(unittest.TestCase):
                     page.select_option("#theme-select", theme)
                     self.assertEqual(page.evaluate("[preview.width, preview.height]"), [1080, 1920])
                     self.assertEqual(page.evaluate("document.body.dataset.orientation"), "portrait")
+                    if theme == "turntable-player":
+                        # 不旋转: speed 0, slider disabled; unticking restores the slider speed.
+                        page.check("#center-record-still")
+                        self.assertEqual(page.evaluate("window.SongcutStudio.project().vinylSecondsPerTurn"), 0)
+                        self.assertTrue(page.is_disabled("#center-record-speed"))
+                        self.assertEqual(page.text_content("#center-record-speed-value"), "不旋转")
+                        page.uncheck("#center-record-still")
+                        self.assertGreater(page.evaluate("window.SongcutStudio.project().vinylSecondsPerTurn"), 0)
+                        page.check("#center-record-still")
+
+                # Portrait free layout: the drag layer covers the tall canvas and moves the cover.
+                page.fill("#song-footer", "页脚测试")
+                page.click("#layout-edit")
+                box = page.query_selector("#preview").bounding_box()
+                overlay = page.query_selector("#layout-overlay").bounding_box()
+                for key in ("x", "y", "width", "height"):
+                    self.assertAlmostEqual(overlay[key], box[key], delta=2, msg=f"portrait layout overlay {key}")
+                scale = box["width"] / 1080
+                start = (box["x"] + 180 * scale, box["y"] + 215 * scale)   # middle of the 沉浸歌词 cover
+                page.mouse.move(*start)
+                page.mouse.down()
+                page.mouse.move(start[0] + 40, start[1] + 50, steps=6)
+                page.mouse.up()
+                cover = page.evaluate("window.SongcutStudio.project().layouts['immersive-lyrics'].cover")
+                self.assertGreater(cover["x"], 20)
+                self.assertGreater(cover["y"], 20)
+                page.select_option("#layout-group", "lyrics")
+                page.fill("#layout-width", "700")
+                lyrics = page.evaluate("window.SongcutStudio.project().layouts['immersive-lyrics'].lyrics")
+                self.assertEqual(lyrics["width"], 700)
+                self.assertIn("activeScale", lyrics["options"])
+                page.click("#layout-edit")
                 with page.expect_download(timeout=120_000) as download_info:
                     page.click("#export-video")
                 download_info.value.save_as(folder / "portrait.mp4")

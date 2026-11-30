@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261201">
+  <link rel="stylesheet" href="styles.css?v=20261130p">
 </head>
 <body>
   <header class="topbar">
@@ -48,13 +48,13 @@
 
       <section class="editor-section layout-section" aria-label="自由排版">
         <div class="editor-section-title"><span class="number">L</span><h3>自由排版</h3></div>
-        <p id="layout-unavailable" class="field-note hidden">选择“流光播放器”“黑胶歌词”或“氢音播放器”即可编辑排版。</p>
+        <p id="layout-unavailable" class="field-note hidden">居中唱片暂不支持自由排版，切换到其他主题即可编辑。</p>
         <div id="layout-panel">
           <label class="layout-select-label" for="layout-group">当前元素<select id="layout-group" aria-label="排版元素"></select></label>
           <label class="layout-visible-label"><input id="layout-visible" type="checkbox" checked>在画面中显示</label>
           <div class="layout-values">
             <label>左右偏移 <small>px</small><input id="layout-x" type="number" min="-1920" max="1920" step="0.1" value="0"></label>
-            <label>上下偏移 <small>px</small><input id="layout-y" type="number" min="-1080" max="1080" step="0.1" value="0"></label>
+            <label>上下偏移 <small>px</small><input id="layout-y" type="number" min="-1920" max="1920" step="0.1" value="0"></label>
             <label>等比缩放 <small>%</small><input id="layout-scale" type="number" min="25" max="200" step="0.1" value="100"></label>
           </div>
           <div id="layout-size-fields" class="layout-values layout-two" hidden>
@@ -129,7 +129,8 @@
         <div id="center-record-controls" class="vinyl-background-controls hidden">
           <div class="visual-controls-heading"><strong id="center-record-title">居中唱片</strong><span>背景颜色来自当前封面或视频取色</span></div>
           <div class="vinyl-speed-control"><label for="center-record-speed">唱片转速 <output id="center-record-speed-value">40 秒/圈</output></label>
-          <input id="center-record-speed" type="range" min="5" max="80" step="1" value="40" aria-label="居中唱片每圈所需秒数"></div>
+          <input id="center-record-speed" type="range" min="5" max="80" step="1" value="40" aria-label="居中唱片每圈所需秒数">
+          <label class="record-still"><input id="center-record-still" type="checkbox"> 不旋转</label></div>
         </div>
         <div id="vinyl-background-controls" class="vinyl-background-controls hidden">
           <div class="visual-controls-heading"><strong>黑胶主题背景</strong><span>背景素材与唱片独立</span></div>
@@ -150,6 +151,7 @@
           <div class="vinyl-speed-control">
             <label for="vinyl-speed">唱片转速 <output id="vinyl-speed-value" for="vinyl-speed">40 秒/圈</output></label>
             <input id="vinyl-speed" type="range" min="5" max="80" step="1" value="40" aria-label="唱片每圈所需秒数">
+            <label class="record-still"><input id="vinyl-still" type="checkbox"> 不旋转</label>
             <small>仅播放时转动；数值越大，转得越慢。</small>
           </div>
         </div>
@@ -206,17 +208,17 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="js/lib/lyric-parser.js?v=20261201"></script>
-  <script src="js/lib/video-frame.js?v=20261201"></script>
-  <script src="js/lib/vinyl-theme.js?v=20261201"></script>
-  <script src="js/lib/hydrogen-theme.js?v=20261201"></script>
-  <script src="js/lib/center-record.js?v=20261201"></script>
-  <script src="js/lib/portrait-themes.js?v=20261201"></script>
-  <script src="js/lib/flow-text-cache.js?v=20261201"></script>
-  <script src="js/lib/layout-presets.js?v=20261201"></script>
-  <script src="js/lib/layout-editor.js?v=20261201"></script>
-  <script src="js/lib/background-timing.js?v=20261201"></script>
-  <script src="js/lib/lyric-contrast.js?v=20261201"></script>
-  <script type="module" src="js/app/main.js?v=20261201"></script>
+  <script src="js/lib/lyric-parser.js?v=20261130p"></script>
+  <script src="js/lib/video-frame.js?v=20261130p"></script>
+  <script src="js/lib/vinyl-theme.js?v=20261130p"></script>
+  <script src="js/lib/hydrogen-theme.js?v=20261130p"></script>
+  <script src="js/lib/center-record.js?v=20261130p"></script>
+  <script src="js/lib/portrait-themes.js?v=20261130p"></script>
+  <script src="js/lib/flow-text-cache.js?v=20261130p"></script>
+  <script src="js/lib/layout-presets.js?v=20261130p"></script>
+  <script src="js/lib/layout-editor.js?v=20261130p"></script>
+  <script src="js/lib/background-timing.js?v=20261130p"></script>
+  <script src="js/lib/lyric-contrast.js?v=20261130p"></script>
+  <script type="module" src="js/app/main.js?v=20261130p"></script>
 </body>
 </html>
