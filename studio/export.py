@@ -9,47 +9,58 @@ with or without a dynamic background (flow-player / vinyl-player).
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 import time
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-from . import hydrogen
 from .ass import write_alpha_ass, write_ass
-from .common import theme_of, vinyl_seconds_per_turn
+from .common import font_face, theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
-from .layers import SCHEMA, LayoutRenderer, normalize_layout, transform_layer
+from .layers import SCHEMA, LayoutRenderer, clip_to_box, group_box, normalize_layout, transform_layer
 
 WIDTH, HEIGHT = 1920, 1080
 VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
 STILL_FPS = 30   # audio + cover: only ASS and the rotating record move
 
-# Where the animated cover sits for each theme: (x, y, size), radius (-1 = circle).
+# Where the animated cover sits for each theme: (x, y, width, height), radius (-1 = circle).
+# 流光播放器 takes its cover area from the free layout instead.
 COVER_BOXES = {
-    "flow-player": ((94, 126, 560), 12),
-    "hydrogen-player": ((78, 130, 420), 0),
-    "center-record": ((800, 250, 320), -1),
-    "vinyl-player": ((400, 360, 300), -1),
+    "hydrogen-player": ((78, 130, 420, 420), 0),
+    "center-record": ((800, 250, 320, 320), -1),
+    "vinyl-player": ((400, 360, 300, 300), -1),
 }
+
+
+def cover_box(project: dict, layout: dict) -> tuple[tuple[int, int, int, int], int]:
+    theme = theme_of(project)
+    if theme == "flow-player":
+        return tuple(round(v) for v in group_box(project, "cover", layout)), 12
+    return COVER_BOXES[theme]
+
+
+def copy_fonts(project: dict, layout: dict, folder: Path) -> bool:
+    """Copy the font files chosen in the free layout so libass uses exactly those fonts."""
+    copied = False
+    for key, transform in layout.items():
+        family = transform.get("font")
+        if not family:
+            continue
+        for bold in (False, True):
+            face = font_face(family, bold)
+            if face:
+                folder.mkdir(exist_ok=True)
+                target = folder / Path(face[0]).name
+                if not target.exists():
+                    shutil.copyfile(face[0], target)
+                copied = True
+    return copied
 
 
 def export_fps(job: dict) -> int:
     return VIDEO_FPS if job["use_video"] else STILL_FPS
-
-
-def _progress_rail(theme: str, project: dict) -> Image.Image:
-    """The static track under the ASS progress bar."""
-    image = Image.new("RGBA", (WIDTH, HEIGHT))
-    draw = ImageDraw.Draw(image)
-    if theme == "flow-player":
-        draw.rectangle((96, 820, 654, 823), fill=(255, 255, 255, 95))
-        draw.rectangle((96, 950, 654, 954), fill=(255, 255, 255, 120))
-    elif theme == "vinyl-player":
-        draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))
-    elif theme == "hydrogen-player":
-        draw.rectangle((78, 724, 497, 740), outline=hydrogen.theme_ink(project)["ink"], width=1)
-    return image
 
 
 def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
@@ -68,36 +79,35 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
     dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ("vinyl-player", "center-record")))
     box = None
     if dynamic_cover:
-        box, radius = COVER_BOXES[theme]
-        size = box[2]
-        mask = Image.new("L", (size, size))
+        box, radius = cover_box(project, layout)
+        width, height = box[2], box[3]
+        mask = Image.new("L", (width, height))
         draw = ImageDraw.Draw(mask)
         if radius < 0:
-            draw.ellipse((0, 0, size - 1, size - 1), fill=255)
+            draw.ellipse((0, 0, width - 1, height - 1), fill=255)
         elif radius:
-            draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=radius, fill=255)
+            draw.rounded_rectangle((0, 0, width - 1, height - 1), radius=radius, fill=255)
         else:
-            draw.rectangle((0, 0, size - 1, size - 1), fill=255)
+            draw.rectangle((0, 0, width - 1, height - 1), fill=255)
         mask.save(path / "layout-cover-mask.png")
         if not job["use_video"]:
-            backing = Image.new("RGBA", (size, size), "#172631")
-            backing.alpha_composite(renderer.artwork.resize((size, size), Image.Resampling.LANCZOS))
+            backing = Image.new("RGBA", (width, height), "#172631")
+            backing.alpha_composite(renderer.artwork.resize((width, height), Image.Resampling.LANCZOS))
             backing.convert("RGB").save(path / "layout-cover-source.png")
 
     layers = {}
     for key, transform in layout.items():
         if not transform["visible"] or key == "lyrics":
             continue
-        if key == "progress":
-            image = _progress_rail(theme, project)
-        else:
-            image = renderer.painters[key](0)
-            if key == "cover" and dynamic_cover:
-                x, y, size = box
-                mask = Image.open(path / "layout-cover-mask.png").convert("L")
-                image.paste((0, 0, 0, 0), (x, y, x + size, y + size), mask)
-                if theme == "vinyl-player":
-                    ImageDraw.Draw(image).ellipse((399, 359, 701, 661), outline=(241, 230, 208, 188), width=5)
+        image = renderer.progress_layer() if key == "progress" else renderer.painters[key](0)
+        if key == "cover" and dynamic_cover:
+            x, y, width, height = box
+            mask = Image.open(path / "layout-cover-mask.png").convert("L")
+            image.paste((0, 0, 0, 0), (x, y, x + width, y + height), mask)
+            if theme == "vinyl-player":
+                ImageDraw.Draw(image).ellipse((399, 359, 701, 661), outline=(241, 230, 208, 188), width=5)
+        if bounds[key].get("resizable"):
+            image = clip_to_box(image, group_box(project, key, layout))
         name = f"layout-layer-{key}.png"
         transform_layer(image, bounds[key], transform).save(path / name)
         layers[key] = name
@@ -136,7 +146,8 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
         if key == "progress" or key in adaptive_groups:
             flush()
     flush()
-    return {"layout": layout, "bounds": bounds, "layers": batches, "cover_box": box,
+    fonts = copy_fonts(project, layout, path / "fonts")
+    return {"layout": layout, "bounds": bounds, "layers": batches, "cover_box": box, "fonts": fonts,
             "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups)}
 
 
@@ -222,8 +233,9 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         # Render on opaque black twice (real colours, then all white) and rebuild straight
         # alpha: drawing on a transparent canvas would square the alpha of faded text.
         canvas = f"color=c=black:s=1920x1080:r={fps}:d={duration:.6f},format=rgb24"
-        graph.append(f"{canvas},ass=layout-{key}.ass[ass_{key}_color]")
-        graph.append(f"{canvas},ass=layout-{key}-alpha.ass,format=gray[ass_{key}_alpha]")
+        fonts = ":fontsdir=fonts" if assets.get("fonts") else ""
+        graph.append(f"{canvas},ass=layout-{key}.ass{fonts}[ass_{key}_color]")
+        graph.append(f"{canvas},ass=layout-{key}-alpha.ass{fonts},format=gray[ass_{key}_alpha]")
         graph.append(f"[ass_{key}_color][ass_{key}_alpha]alphamerge,unpremultiply=inplace=1,format=rgba,"
                      f"scale={width}:{height}:flags=bilinear[ass_{key}]")
         overlay(adapt("ass_" + key, key), x, y)
@@ -232,25 +244,29 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         if not transform["visible"]:
             continue
         if key == "cover" and assets["dynamic_cover"]:
-            x, y, size = assets["cover_box"]
+            x, y, width, height = assets["cover_box"]
+            side = max(width, height)
             bounds = assets["bounds"]["cover"]
             if job["use_video"]:
+                # Same placement as the preview: the square 643 px crop, scaled to the
+                # larger side of the area, then the centre width x height of it.
                 pos = job["placement"]
                 w = max(643, round(pos["dw"])); h = max(643, round(pos["dh"]))
                 cx = min(w - 643, max(0, round(-pos["dx"]))); cy = min(h - 643, max(0, round(-pos["dy"])))
                 graph.append(f"[cover_src]tpad=stop_mode=clone:stop_duration={duration:.6f},fps={fps},"
                              f"scale={w}:{h}:flags=lanczos,setsar=1,crop=643:643:{cx}:{cy},"
-                             f"scale={size}:{size}:flags=lanczos,format=rgb24[cover_pixels]")
+                             f"scale={side}:{side}:flags=lanczos,crop={width}:{height}:{(side - width) // 2}:{(side - height) // 2},"
+                             f"format=rgb24[cover_pixels]")
             else:
                 graph.append(f"[{inputs['cover_source']}:v]format=rgb24[cover_pixels]")
             src = "cover_pixels"
             if theme in ("vinyl-player", "center-record"):
                 period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
-                graph.append(f"[{src}]rotate=2*PI*t/{period:g}:ow={size}:oh={size}:fillcolor=black[cover_rotated]")
+                graph.append(f"[{src}]rotate=2*PI*t/{period:g}:ow={width}:oh={height}:fillcolor=black[cover_rotated]")
                 src = "cover_rotated"
             graph.append(f"[{inputs['mask']}:v]format=gray[cover_mask]")
-            scaled = max(2, round(size * transform["scale"]))
-            graph.append(f"[{src}][cover_mask]alphamerge,format=rgba,scale={scaled}:{scaled}:flags=lanczos[cover_video]")
+            scaled_w = max(2, round(width * transform["scale"])); scaled_h = max(2, round(height * transform["scale"]))
+            graph.append(f"[{src}][cover_mask]alphamerge,format=rgba,scale={scaled_w}:{scaled_h}:flags=lanczos[cover_video]")
             px = round(bounds["x"] + transform["x"] + (x - bounds["x"]) * transform["scale"])
             py = round(bounds["y"] + transform["y"] + (y - bounds["y"]) * transform["scale"])
             overlay("cover_video", px, py)
@@ -276,7 +292,7 @@ def render_job(job: dict, ffmpeg: str, attach_process, clean_job_files) -> None:
         contrast = None
         if job.get("background") and theme_of(job["project"]) in ("flow-player", "vinyl-player"):
             layout = normalize_layout(job["project"])
-            groups = ["lyrics"] + [g for g in ("info", "progress", "controls", "footer") if layout[g]["visible"]]
+            groups = ["lyrics"] + [g for g in ("info", "progress", "controls", "footer") if layout.get(g, {}).get("visible")]
             samples = sample_background_groups(ffmpeg, job["background"], job["duration"], job["project"], groups)
             contrast = samples.pop("lyrics")
             job["adaptive_groups"] = samples

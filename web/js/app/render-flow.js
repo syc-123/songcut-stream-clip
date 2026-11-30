@@ -3,13 +3,12 @@
 import { canvas, ctx, video, coverFrame } from "./dom.js";
 import { state, mediaDuration, isPlaying, videoIsSelected } from "./state.js";
 import { sortedLyrics, activeIndex, scrollCenterIndex, formatTime } from "./project.js";
-import { themeColors, timeFont, fitText, drawCover, drawFill } from "./render-common.js";
+import { themeColors, fitText, drawCover, drawFill } from "./render-common.js";
 import { flowBackground, flowContrast } from "./backgrounds.js";
 
 const layout = window.SongcutLayout;
 const hydrogenTheme = window.SongcutHydrogenTheme;
 const flowTextCache = window.SongcutFlowTextCache.createFlowTextCache(() => document.createElement("canvas"));
-const ART = { x: 94, y: 126, size: 560 };
 
 // Blurred copy of the cover / video used as the ambient backdrop.
 const backdropCanvas = document.createElement("canvas");
@@ -57,6 +56,18 @@ function drawBackdrop() {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 }
 
+/** Positions inside the 进度、时间与播放装饰 element (shared logic with studio/layers.py). */
+export function flowProgressGeometry(b, currentSize, remainingSize) {
+  const timeBaseline = b.y + 6 + Math.max(currentSize, remainingSize);
+  const left = b.x + 10, barWidth = Math.max(0, b.width - 22);
+  const bar1 = timeBaseline + 10, bar2 = b.y + b.height - 16;
+  return {
+    timeBaseline, left, right: b.x + b.width - 12, barWidth, bar1, bar2,
+    controlsY: bar1 + (bar2 - bar1) * 0.3077,
+    controlsX: [0.1774, 0.4731, 0.7724].map(f => left + barWidth * f)
+  };
+}
+
 export function drawFlow() {
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1; ctx.filter = "none";
   const project = state.project;
@@ -66,22 +77,25 @@ export function drawFlow() {
   const now = state.currentTime;
   const total = mediaDuration();
   const progress = Math.min(1, now / Math.max(total, 1));
+  const size = (id, key) => layout.textSize(project, id, key);
+  const font = (id, key, weight, scale) => layout.cssFont(project, id, key, weight, scale);
   drawBackdrop();
   const contrast = flowContrast("lyrics");
-  const infoContrast = flowContrast("info"), progressContrast = flowContrast("progress");
-  const controlContrast = flowContrast("controls"), footerContrast = flowContrast("footer");
+  const infoContrast = flowContrast("info"), progressContrast = flowContrast("progress"), footerContrast = flowContrast("footer");
   ctx.fillStyle = "rgba(255,255,255,.025)";
   ctx.fillRect(0, 0, W, H);
 
-  layout.drawGroup(ctx, project, "cover", () => {
+  layout.drawGroup(ctx, project, "cover", b => {
+    // A rectangular area shows the centre of the square picture (no stretching).
+    const side = Math.max(b.width, b.height);
     ctx.save();
     ctx.beginPath();
-    ctx.roundRect(ART.x, ART.y, ART.size, ART.size, 12);
+    ctx.roundRect(b.x, b.y, b.width, b.height, 12);
     ctx.clip();
     ctx.fillStyle = "#172631";
-    ctx.fillRect(ART.x, ART.y, ART.size, ART.size);
-    ctx.translate(ART.x, ART.y);
-    ctx.scale(ART.size / coverFrame.size, ART.size / coverFrame.size);
+    ctx.fillRect(b.x, b.y, b.width, b.height);
+    ctx.translate(b.x + (b.width - side) / 2, b.y + (b.height - side) / 2);
+    ctx.scale(side / coverFrame.size, side / coverFrame.size);
     drawCover(0, 0, coverFrame.size);
     ctx.restore();
     ctx.save();
@@ -91,27 +105,30 @@ export function drawFlow() {
     ctx.strokeStyle = "rgba(255,255,255,.28)";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(ART.x, ART.y, ART.size, ART.size, 12);
+    ctx.roundRect(b.x, b.y, b.width, b.height, 12);
     ctx.stroke();
     ctx.restore();
   });
 
-  layout.drawGroup(ctx, project, "info", () => {
+  layout.drawGroup(ctx, project, "info", b => {
+    const inner = Math.max(0, b.width - 20);
+    const titleBaseline = b.y + 8 + size("info", "title");
+    const lineBaseline = titleBaseline + 14 + Math.max(size("info", "artist"), size("info", "album"));
     ctx.textAlign = "left";
     ctx.fillStyle = infoContrast ? infoContrast.color([255, 255, 255], [21, 28, 36], .95) : "rgba(255,255,255,.82)";
-    ctx.font = "600 22px 'Microsoft YaHei',sans-serif";
-    ctx.fillText(fitText(project.title || "未命名歌曲", 560), 96, 730);
+    ctx.font = font("info", "title", 600);
+    ctx.fillText(fitText(project.title || "未命名歌曲", inner), b.x + 6, titleBaseline);
     ctx.fillStyle = infoContrast ? infoContrast.color([255, 255, 255], [21, 28, 36], .85) : "rgba(255,255,255,.66)";
-    ctx.font = "18px 'Microsoft YaHei',sans-serif";
-    ctx.fillText(fitText(project.artist || "未填写主播", 360), 96, 762);
+    ctx.font = font("info", "artist", 400);
+    ctx.fillText(fitText(project.artist || "未填写主播", inner * 360 / 560), b.x + 6, lineBaseline);
     ctx.textAlign = "right";
     ctx.fillStyle = infoContrast ? infoContrast.color([255, 255, 255], [21, 28, 36], .95) : "rgba(255,255,255,.80)";
-    ctx.font = "700 17px 'Microsoft YaHei',sans-serif";
-    ctx.fillText(fitText(project.album || "歌回切片 / SIDE A", 260), 654, 762);
+    ctx.font = font("info", "album", 700);
+    ctx.fillText(fitText(project.album || "歌回切片 / SIDE A", inner * 260 / 560), b.x + b.width - 16, lineBaseline);
     ctx.textAlign = "left";
   });
 
-  layout.drawGroup(ctx, project, "lyrics", () => {
+  layout.drawGroup(ctx, project, "lyrics", b => {
     const lines = sortedLyrics(project);
     const scrolling = project.lyricDisplay === "scroll";
     const selected = activeIndex(lines, now);
@@ -119,87 +136,84 @@ export function drawFlow() {
     const activeProgress = scrolling && selected > 0 ? Math.max(0, Math.min(1, center - selected + 1)) : 1;
     const base = scrolling ? Math.floor(center) : selected;
     const frac = scrolling ? center - base : 0;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(735, 0, W - 735, H);
-    ctx.clip();
+    const mainSize = size("lyrics", "main"), translationSize = size("lyrics", "translation");
+    const x = b.x + 75, centerY = b.y + b.height / 2 - 20, maxWidth = Math.max(0, b.width - 235);
+    const spacing = 148 * mainSize / 39, translationGap = 17 * mainSize / 39 + translationSize;
     if (!lines.length) {
       ctx.fillStyle = contrast ? contrast.active : palette.empty;
-      ctx.font = "34px 'Microsoft YaHei',sans-serif";
-      ctx.fillText("导入歌词后，会在这里逐句浮现", 810, 520);
-    } else {
-      for (let offset = -3; offset <= 3; offset++) {
-        const index = base + offset;
-        if (index < 0 || index >= lines.length) continue;
-        const line = lines[index];
-        const y = 520 + (offset - frac) * 148;
-        const distance = Math.abs(offset - frac);
-        const blur = Math.min(5, distance * 1.35);
-        const active = index === selected;
-        ctx.globalAlpha = active ? activeProgress : Math.max(.13, 1 - distance * .25);
-        ctx.filter = "none";
-        ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
-        ctx.font = `${active ? "700 " : "600 "}${active ? 39 : 33}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
-        const lyricText = fitText(line.text || "（空白歌词）", 950);
-        if (active) ctx.fillText(lyricText, 810, y);
-        else flowTextCache.draw(ctx, lyricText, 810, y, blur);
-        if (line.translation) {
-          ctx.fillStyle = contrast ? (active ? contrast.activeTranslation : contrast.idleTranslation) : (active ? palette.activeTranslation : palette.idleTranslation);
-          ctx.font = `${active ? 21 : 18}px 'Microsoft YaHei','Noto Sans CJK SC',sans-serif`;
-          const translationText = fitText(line.translation, 950);
-          if (active) ctx.fillText(translationText, 812, y + 38);
-          else flowTextCache.draw(ctx, translationText, 812, y + 38, blur);
-        }
+      ctx.font = font("lyrics", "main", 400, 34 / 39);
+      ctx.fillText("导入歌词后，会在这里逐句浮现", x, centerY);
+      return;
+    }
+    for (let offset = -3; offset <= 3; offset++) {
+      const index = base + offset;
+      if (index < 0 || index >= lines.length) continue;
+      const line = lines[index];
+      const y = centerY + (offset - frac) * spacing;
+      const distance = Math.abs(offset - frac);
+      const blur = Math.min(5, distance * 1.35);
+      const active = index === selected;
+      ctx.globalAlpha = active ? activeProgress : Math.max(.13, 1 - distance * .25);
+      ctx.filter = "none";
+      ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
+      ctx.font = font("lyrics", "main", active ? 700 : 600, active ? 1 : 33 / 39);
+      const lyricText = fitText(line.text || "（空白歌词）", maxWidth);
+      if (active) ctx.fillText(lyricText, x, y);
+      else flowTextCache.draw(ctx, lyricText, x, y, blur);
+      if (line.translation) {
+        ctx.fillStyle = contrast ? (active ? contrast.activeTranslation : contrast.idleTranslation) : (active ? palette.activeTranslation : palette.idleTranslation);
+        ctx.font = font("lyrics", "translation", 400, active ? 1 : 18 / 21);
+        const translationText = fitText(line.translation, maxWidth);
+        if (active) ctx.fillText(translationText, x + 2, y + translationGap);
+        else flowTextCache.draw(ctx, translationText, x + 2, y + translationGap, blur);
       }
     }
-    ctx.restore();
     ctx.globalAlpha = 1;
     ctx.filter = "none";
   });
 
-  layout.drawGroup(ctx, project, "progress", () => {
+  layout.drawGroup(ctx, project, "progress", b => {
+    const g = flowProgressGeometry(b, size("progress", "current"), size("progress", "remaining"));
     const tone = (light, alpha) => progressContrast ? progressContrast.color(light, [21, 28, 36], alpha) : `rgba(${light.join(",")},${alpha})`;
     ctx.fillStyle = progressContrast ? progressContrast.color([255, 248, 245], [21, 28, 36], .95) : palette.muted;
-    ctx.font = timeFont(18);
-    ctx.fillText(formatTime(now), 96, 810);
+    ctx.font = font("progress", "current", 700);
+    ctx.fillText(formatTime(now), g.left, g.timeBaseline);
     ctx.textAlign = "right";
-    ctx.fillText("−" + formatTime(Math.max(0, total - now)), 654, 810);
+    ctx.font = font("progress", "remaining", 700);
+    ctx.fillText("−" + formatTime(Math.max(0, total - now)), g.right, g.timeBaseline);
     ctx.textAlign = "left";
     ctx.fillStyle = tone([255, 255, 255], .38);
-    ctx.fillRect(96, 820, 558, 3);
+    ctx.fillRect(g.left, g.bar1, g.barWidth, 3);
     ctx.fillStyle = tone([255, 255, 255], .96);
-    ctx.fillRect(96, 820, 558 * progress, 3);
+    ctx.fillRect(g.left, g.bar1, g.barWidth * progress, 3);
     ctx.fillStyle = tone([255, 255, 255], .5);
-    ctx.fillRect(96, 950, 558, 4);
+    ctx.fillRect(g.left, g.bar2, g.barWidth, 4);
     ctx.fillStyle = tone([255, 255, 255], .93);
-    ctx.fillRect(96, 950, 558 * progress, 4);
+    ctx.fillRect(g.left, g.bar2, g.barWidth * progress, 4);
     ctx.beginPath();
-    ctx.arc(96 + 558 * progress, 952, 8, 0, Math.PI * 2);
+    ctx.arc(g.left + g.barWidth * progress, g.bar2 + 2, 8, 0, Math.PI * 2);
     ctx.fill();
-  });
-
-  layout.drawGroup(ctx, project, "controls", () => {
-    ctx.fillStyle = controlContrast ? controlContrast.color([255, 255, 255], [21, 28, 36], .85) : "rgba(255,255,255,.52)";
-    ctx.fillRect(176, 850, 4, 22);
-    ctx.beginPath(); ctx.moveTo(214, 849); ctx.lineTo(192, 860); ctx.lineTo(214, 871); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = controlContrast ? controlContrast.color([255, 248, 244], [21, 28, 36], 1) : "#fff8f4";
-    ctx.beginPath();
-    ctx.arc(360, 860, 29, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = controlContrast ? controlContrast.color([64, 53, 65], [255, 255, 255], 1) : "#403541";
+    // Playback decoration: previous / play-pause / next, spread along the bar.
+    const [prev, play, next] = g.controlsX, cy = g.controlsY;
+    ctx.fillStyle = tone([255, 255, 255], .52);
+    ctx.fillRect(prev - 19, cy - 10, 4, 22);
+    ctx.beginPath(); ctx.moveTo(prev + 19, cy - 11); ctx.lineTo(prev - 3, cy); ctx.lineTo(prev + 19, cy + 11); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = progressContrast ? progressContrast.color([255, 248, 244], [21, 28, 36], 1) : "#fff8f4";
+    ctx.beginPath(); ctx.arc(play, cy, 29, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = progressContrast ? progressContrast.color([64, 53, 65], [255, 255, 255], 1) : "#403541";
     if (isPlaying()) {
-      ctx.fillRect(352, 849, 6, 22); ctx.fillRect(363, 849, 6, 22);
+      ctx.fillRect(play - 8, cy - 11, 6, 22); ctx.fillRect(play + 3, cy - 11, 6, 22);
     } else {
-      ctx.beginPath(); ctx.moveTo(355, 848); ctx.lineTo(355, 872); ctx.lineTo(372, 860); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(play - 5, cy - 12); ctx.lineTo(play - 5, cy + 12); ctx.lineTo(play + 12, cy); ctx.closePath(); ctx.fill();
     }
-    ctx.fillStyle = controlContrast ? controlContrast.color([255, 255, 255], [21, 28, 36], .95) : "rgba(255,255,255,.92)";
-    ctx.fillRect(542, 850, 4, 22);
-    ctx.beginPath(); ctx.moveTo(508, 849); ctx.lineTo(530, 860); ctx.lineTo(508, 871); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = tone([255, 255, 255], .92);
+    ctx.fillRect(next + 15, cy - 10, 4, 22);
+    ctx.beginPath(); ctx.moveTo(next - 19, cy - 11); ctx.lineTo(next + 3, cy); ctx.lineTo(next - 19, cy + 11); ctx.closePath(); ctx.fill();
   });
 
-  layout.drawGroup(ctx, project, "footer", () => {
+  layout.drawGroup(ctx, project, "footer", b => {
     ctx.fillStyle = footerContrast ? footerContrast.color([255, 255, 255], [21, 28, 36], .9) : "rgba(255,255,255,.76)";
-    ctx.font = "600 14px 'Microsoft YaHei',sans-serif";
-    ctx.fillText(fitText(project.footer || "", 520), 96, 1030);
+    ctx.font = font("footer", "footer", 600);
+    ctx.fillText(fitText(project.footer || "", Math.max(0, b.width - 15)), b.x + 6, b.y + 10 + size("footer", "footer"));
   });
 }

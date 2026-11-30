@@ -9,7 +9,7 @@ import { drawFlow } from "./render-flow.js";
 import { drawVinyl } from "./render-vinyl.js";
 
 export function hasCustomLayout(project) {
-  return Object.values(project.layouts?.[project.theme] || {}).some(t => t.x || t.y || t.scale !== 1 || !t.visible);
+  return window.SongcutLayout.hasCustomLayout(project);
 }
 
 export function drawPreview() {

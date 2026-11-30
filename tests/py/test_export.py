@@ -28,6 +28,21 @@ def graph_of(command):
     return command[command.index("-filter_complex") + 1]
 
 
+def any_installed_font():
+    from studio.common import system_fonts
+    fonts = system_fonts()
+    for family in ("SimHei", "KaiTi", "Noto Serif CJK SC", "Noto Sans CJK SC"):
+        if family in fonts:
+            return family
+    return next(iter(fonts), None)
+
+
+CUSTOM_FLOW = {"cover": {"width": 400, "height": 300}, "info": {"width": 420, "height": 120, "sizes": {"title": 30}},
+               "lyrics": {"width": 1000, "sizes": {"main": 50, "translation": 26}},
+               "progress": {"width": 460, "height": 220, "sizes": {"current": 24, "remaining": 20}},
+               "footer": {"sizes": {"footer": 20}}}
+
+
 class CommandTests(unittest.TestCase):
     def test_assets_and_graph_for_every_theme_and_source(self):
         for theme in THEMES:
@@ -56,6 +71,21 @@ class CommandTests(unittest.TestCase):
             self.assertNotIn("layout-progress.ass", graph)
             self.assertIn("scale=280:280", graph)          # 560 px cover at 50 %
             self.assertIn("overlay=154:126", graph)         # 94+60 = 154: moved by the layout transform
+
+    def test_flow_rectangular_cover_and_chosen_font(self):
+        family = any_installed_font()
+        if family is None:
+            self.skipTest("no fonts installed")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            layouts = {"flow-player": {**CUSTOM_FLOW, "lyrics": {**CUSTOM_FLOW["lyrics"], "font": family}}}
+            job = job_for(path, {"theme": "flow-player", "lyrics": LYRICS, "layouts": layouts}, use_video=True)
+            assets = build_assets(job)
+            graph = graph_of(build_command(job, "ffmpeg", 60, assets))
+            self.assertIn("scale=400:400:flags=lanczos,crop=400:300:0:50", graph)
+            self.assertIn("fontsdir=fonts", graph)
+            self.assertTrue(any((path / "fonts").iterdir()))
+            self.assertIn(family, (path / "layout-lyrics.ass").read_text(encoding="utf-8"))
 
     def test_dynamic_background_loops_and_blurs(self):
         for blur in (0, 12):
@@ -127,6 +157,16 @@ class EndToEndTests(unittest.TestCase):
                 frames.append(frame_at(self.render(root, f"arm-{visible}", project, True), .1))
             diff = ImageChops.difference(frames[0], frames[1]).crop((430, 160, 770, 345))
             self.assertGreater(max(ImageStat.Stat(diff).mean), 1.0)
+
+    def test_custom_flow_layout_exports(self):
+        family = any_installed_font()
+        layouts = {"flow-player": {key: {**value, **({"font": family} if family and key != "cover" else {})}
+                                   for key, value in CUSTOM_FLOW.items()}}
+        with tempfile.TemporaryDirectory() as folder:
+            for use_video in (True, False):
+                output = self.render(Path(folder), f"custom-{use_video}",
+                                     {"theme": "flow-player", "lyrics": LYRICS, "layouts": layouts}, use_video)
+                self.assertEqual(frame_at(output, .5).size, (1920, 1080))
 
     def test_dynamic_background_export(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -83,6 +83,21 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 
 已知差异：黑胶唱片的光泽在预览中随唱片转动，成片里只有中央封面转动。
 
+### 流光播放器的元素区域、字体、字号
+
+`web/layout-schema.json` 里标了 `"resizable": true` 的元素可以改宽高；带 `"texts"` 的元素可以选字体、按段设字号（默认值也写在这里）。保存的设置是 `layouts["flow-player"][元素] = {x, y, scale, visible, width, height, font, sizes}`，前端 `normalizeTransform()`、后端 `normalize_transform()` 负责补默认值。
+
+两边的排版公式一一对应，改一边必须改另一边：
+
+| 元素 | 预览 | 导出 |
+|---|---|---|
+| 封面 | `render-flow.js` cover | `layers.flow_cover_art`、`export.py` 视频裁切 |
+| 歌曲信息 / 页脚 | `render-flow.js` info / footer | `layers._paint_flow_info` / `_paint_flow_footer` |
+| 歌词 | `render-flow.js` lyrics | `ass._flow_lyrics_frame` + `_add_player_lyrics` |
+| 进度、时间与播放装饰 | `flowProgressGeometry()` | `layers.flow_progress_geometry()`、`ass._add_flow_progress` |
+
+字体列表来自 `GET /api/fonts`（`common.system_fonts()` 扫描 Windows 字体目录）。导出时把选中的字体文件复制到任务目录的 `fonts/`，通过 `ass=...:fontsdir=fonts` 交给 libass。
+
 ## 测试
 
 ```bat

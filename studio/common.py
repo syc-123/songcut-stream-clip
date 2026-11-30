@@ -56,6 +56,74 @@ PALETTES = {
 }
 
 
+# Chinese names for common Windows fonts (the font files report English family names).
+FONT_LABELS = {
+    "Microsoft YaHei": "微软雅黑", "Microsoft YaHei UI": "微软雅黑 UI", "SimHei": "黑体", "SimSun": "宋体",
+    "NSimSun": "新宋体", "KaiTi": "楷体", "FangSong": "仿宋", "DengXian": "等线", "YouYuan": "幼圆",
+    "LiSu": "隶书", "STXihei": "华文细黑", "STKaiti": "华文楷体", "STSong": "华文宋体", "STFangsong": "华文仿宋",
+    "STZhongsong": "华文中宋", "STXingkai": "华文行楷", "STLiti": "华文隶书", "STHupo": "华文琥珀",
+    "STCaiyun": "华文彩云", "STXinwei": "华文新魏", "FZShuTi": "方正舒体", "FZYaoTi": "方正姚体",
+    "Microsoft JhengHei": "微軟正黑體", "MingLiU": "細明體", "PMingLiU": "新細明體",
+    "Source Han Sans SC": "思源黑体", "Source Han Serif SC": "思源宋体",
+    "Noto Sans CJK SC": "思源黑体 (Noto)", "Noto Serif CJK SC": "思源宋体 (Noto)",
+}
+FONT_SCAN_DIRS = [
+    Path(os.environ["SONGCUT_FONT_DIR"]) if os.environ.get("SONGCUT_FONT_DIR") else None,
+    Path(r"C:\Windows\Fonts"),
+    Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts" if os.environ.get("LOCALAPPDATA") else None,
+    Path("/usr/share/fonts"),
+]
+BOLD_STYLES = ("bold", "粗体", "semibold", "demibold", "heavy", "black")
+
+
+@lru_cache(maxsize=1)
+def system_fonts() -> dict[str, dict]:
+    """Installed font families: {family: {"label", "regular": (path, index), "bold": (path, index) | None}}."""
+    found: dict[str, dict] = {}
+    for folder in filter(None, FONT_SCAN_DIRS):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*")):
+            if path.suffix.lower() not in (".ttf", ".ttc", ".otf", ".otc"):
+                continue
+            for index in range(16):
+                try:
+                    family, style = ImageFont.truetype(str(path), 12, index=index).getname()
+                except (OSError, ValueError):
+                    break
+                if not family:
+                    continue
+                entry = found.setdefault(family, {"label": FONT_LABELS.get(family, family), "regular": None, "bold": None})
+                lower = (style or "").lower()
+                face = (str(path), index)
+                boldish = any(word in lower for word in BOLD_STYLES)
+                if lower == "bold" or (boldish and entry["bold"] is None):
+                    entry["bold"] = face
+                elif lower in ("regular", "normal", "book", "roman") or (not boldish and entry["regular"] is None):
+                    if entry["regular"] is None or lower in ("regular", "normal", "book", "roman"):
+                        entry["regular"] = face
+                if path.suffix.lower() not in (".ttc", ".otc"):
+                    break
+    return {family: entry for family, entry in found.items() if entry["regular"] or entry["bold"]}
+
+
+def font_face(family: str, bold: bool = False) -> tuple[str, int] | None:
+    """(path, index) of an installed family, preferring the bold face when asked."""
+    entry = system_fonts().get(family) if family else None
+    if not entry:
+        return None
+    return (entry["bold"] if bold else None) or entry["regular"] or entry["bold"]
+
+
+@lru_cache(maxsize=64)
+def family_font(family: str, size: int, bold: bool = False, fallback: str = "sans") -> ImageFont.FreeTypeFont:
+    """Pillow font for a chosen family; falls back to the theme font when it is not installed."""
+    face = font_face(family, bold)
+    if face is None:
+        return font(fallback + ("_bold" if bold and fallback == "sans" else ""), size)
+    return ImageFont.truetype(face[0], size, index=face[1])
+
+
 def theme_of(project: dict) -> str:
     """Return a supported theme; projects from removed themes open as flow-player."""
     theme = project.get("theme")

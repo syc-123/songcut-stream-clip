@@ -8,7 +8,7 @@ from functools import lru_cache
 from pathlib import Path
 import base64, io, json, math, re
 from PIL import Image, ImageDraw, ImageColor, ImageOps, ImageFilter, ImageEnhance
-from .common import (PALETTES, font, label, cover_image, placeholder_art, theme_of,
+from .common import (PALETTES, family_font, font, label, cover_image, placeholder_art, theme_of,
                      vinyl_seconds_per_turn)
 from . import hydrogen, center_record
 from .hydrogen import _text, _corner, wrap_text
@@ -25,25 +25,52 @@ def finite(value, default, low, high):
     except (TypeError, ValueError):
         return default
 
+def normalize_transform(spec, value):
+    """One element's settings with schema defaults (mirrors normalizeTransform in layout-editor.js)."""
+    value = value if isinstance(value, dict) else {}
+    result = {'x': finite(value.get('x'),0,-1920,1920),
+              'y': finite(value.get('y'),0,-1080,1080),
+              'scale': finite(value.get('scale'),1,.25,2),
+              'visible': value.get('visible') is not False}
+    if spec.get('resizable'):
+        result['width'] = finite(value.get('width'), spec['width'], 20, 3840)
+        result['height'] = finite(value.get('height'), spec['height'], 20, 2160)
+    if spec.get('texts'):
+        font = value.get('font')
+        result['font'] = font[:100] if isinstance(font, str) else ''
+        sizes = value.get('sizes') if isinstance(value.get('sizes'), dict) else {}
+        result['sizes'] = {key: finite(sizes.get(key), text['size'], 6, 300) for key, text in spec['texts'].items()}
+    return result
+
 def normalize_layout(project):
     theme = theme_of(project)
     layouts = project.get('layouts')
     values = layouts.get(theme, {}) if isinstance(layouts, dict) else {}
     if not isinstance(values, dict): values = {}
     result = {}
-    for key in SCHEMA.get(theme, {}):
+    for key, spec in SCHEMA.get(theme, {}).items():
         value = values.get(key, {})
         if theme == 'vinyl-player' and key == 'arm' and values.get('arm') is None and 'cover' in result:
             cover = result['cover']; origin = SCHEMA[theme]['cover']; arm = SCHEMA[theme]['arm']
             value = {'x':cover['x']+(origin['x']-arm['x'])*(1-cover['scale']),
                      'y':cover['y']+(origin['y']-arm['y'])*(1-cover['scale']),
                      'scale':cover['scale'], 'visible':cover['visible']}
-        if not isinstance(value, dict): value = {}
-        result[key] = {'x': finite(value.get('x'),0,-1920,1920),
-                       'y': finite(value.get('y'),0,-1080,1080),
-                       'scale': finite(value.get('scale'),1,.25,2),
-                       'visible': value.get('visible') is not False}
+        result[key] = normalize_transform(spec, value)
     return result
+
+def group_box(project, key, layout=None):
+    """(x, y, width, height) of an element in unscaled canvas coordinates."""
+    spec = SCHEMA[theme_of(project)][key]
+    t = (layout or normalize_layout(project))[key]
+    return spec['x'], spec['y'], t.get('width', spec['width']), t.get('height', spec['height'])
+
+def group_font(project, key, layout=None):
+    spec = SCHEMA[theme_of(project)][key]
+    return (layout or normalize_layout(project))[key].get('font') or spec.get('font') or 'Microsoft YaHei'
+
+def group_size(project, key, text, layout=None):
+    spec = SCHEMA[theme_of(project)][key]
+    return (layout or normalize_layout(project))[key].get('sizes', {}).get(text, spec.get('texts', {}).get(text, {}).get('size', 16))
 
 def transform_layer(layer, bounds, transform):
     result = Image.new('RGBA', (WIDTH, HEIGHT))
@@ -59,6 +86,41 @@ def transform_layer(layer, bounds, transform):
     # Pillow alpha_composite clips negative and off-frame destination coordinates.
     result.alpha_composite(ink,(x,y))
     return result
+
+def flow_progress_geometry(box, current_size, remaining_size):
+    """Positions inside 进度、时间与播放装饰; mirrors flowProgressGeometry in render-flow.js."""
+    x, y, w, h = box
+    time_baseline = y + 6 + max(current_size, remaining_size)
+    left, bar_width = x + 10, max(0, w - 22)
+    bar1, bar2 = time_baseline + 10, y + h - 16
+    return {'time_baseline': time_baseline, 'left': left, 'right': x + w - 12, 'bar_width': bar_width,
+            'bar1': bar1, 'bar2': bar2, 'controls_y': bar1 + (bar2 - bar1) * 0.3077,
+            'controls_x': [left + bar_width * f for f in (0.1774, 0.4731, 0.7724)]}
+
+
+def flow_cover_art(artwork, width, height):
+    """Cover for a width x height area: centre of the square picture, rounded corners."""
+    width, height = max(1, round(width)), max(1, round(height))
+    side = max(width, height)
+    square = Image.new('RGBA', (side, side), (23, 38, 49, 255))
+    square.alpha_composite(artwork.resize((side, side), Image.Resampling.LANCZOS))
+    left, top = (side - width) // 2, (side - height) // 2
+    art = square.crop((left, top, left + width, top + height))
+    mask = Image.new('L', (width, height))
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=12, fill=255)
+    art.putalpha(mask)
+    return art
+
+
+def clip_to_box(image, box):
+    """Keep only the pixels inside an element's area (resizable elements never spill out)."""
+    x, y, w, h = (round(v) for v in box)
+    mask = Image.new('L', image.size)
+    ImageDraw.Draw(mask).rectangle((x, y, x + w - 1, y + h - 1), fill=255)
+    clipped = Image.new('RGBA', image.size)
+    clipped.paste(image, (0, 0), mask)
+    return clipped
+
 
 @lru_cache(maxsize=1)
 def _vinyl_disc():
@@ -210,40 +272,75 @@ class LayoutRenderer:
 
         return image
 
+    # ---- 流光播放器: every element follows its area, font and text sizes ----------
+    def _flow(self, key):
+        return group_box(self.project, key, self.layout)
+
+    def _flow_font(self, key, text, bold=False, scale=1):
+        size = max(1, round(group_size(self.project, key, text, self.layout) * scale))
+        fallback = 'time' if SCHEMA['flow-player'][key].get('font') == 'Consolas' else 'sans'
+        return family_font(group_font(self.project, key, self.layout), size, bold, fallback)
+
     def _paint_flow_cover(self, seconds=0):
-        image=Image.new('RGBA',(WIDTH,HEIGHT))
-        draw=ImageDraw.Draw(image)
-        artwork=self.artwork.resize((560,560),Image.Resampling.LANCZOS)
-        draw.rectangle((94,126,653,685),fill=(23,38,49,255))
-        image.alpha_composite(artwork,(94,126))
-        draw.rounded_rectangle((93,125,655,687),radius=12,outline=self.colors['cover_border'],width=2)
+        x, y, w, h = self._flow('cover')
+        image = Image.new('RGBA', (WIDTH, HEIGHT))
+        image.alpha_composite(flow_cover_art(self.artwork, w, h), (x, y))
+        ImageDraw.Draw(image).rounded_rectangle((x - 1, y - 1, x + w, y + h), radius=12,
+                                                outline=(255, 255, 255, 71), width=1)
         return image
 
     def _paint_flow_info(self, seconds=0):
-        image=Image.new('RGBA',(WIDTH,HEIGHT))
-        draw=ImageDraw.Draw(image)
-        label(draw, (96, 730), self.project.get("title") or "未命名歌曲", font("sans_bold", 22), self.colors["title"], 560)
-        label(draw, (96, 762), self.project.get("artist") or "未填写主播", font("sans", 18), self.colors["artist"], 370)
-        label(draw, (654, 762), self.project.get("album") or "歌回切片 / SIDE A", font("sans_bold", 17), self.colors["album"], 270, anchor="rs")
-        return image
-
-    def _paint_flow_controls(self, seconds=0):
-        image=Image.new('RGBA',(WIDTH,HEIGHT))
-        draw=ImageDraw.Draw(image)
-        draw.rectangle((176, 850, 180, 872), fill=(255, 255, 255, 225))
-        draw.polygon(((214, 849), (192, 860), (214, 871)), fill=(255, 255, 255, 225))
-        draw.ellipse((331, 831, 389, 889), fill=(255, 248, 244, 245))
-        # A video plays while it is exported, so show the pause symbol (as the preview does when playing).
-        draw.rectangle((352, 849, 357, 870), fill="#403541")
-        draw.rectangle((363, 849, 368, 870), fill="#403541")
-        draw.polygon(((508, 849), (530, 860), (508, 871)), fill=(255, 255, 255, 235))
-        draw.rectangle((542, 850, 546, 872), fill=(255, 255, 255, 235))
+        x, y, w, h = self._flow('info')
+        image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
+        inner = max(0, w - 20)
+        size = lambda text: group_size(self.project, 'info', text, self.layout)
+        title_baseline = y + 8 + size('title')
+        line_baseline = title_baseline + 14 + max(size('artist'), size('album'))
+        label(draw, (x + 6, title_baseline), self.project.get("title") or "未命名歌曲",
+              self._flow_font('info', 'title', True), (255, 255, 255, 209), inner)
+        label(draw, (x + 6, line_baseline), self.project.get("artist") or "未填写主播",
+              self._flow_font('info', 'artist'), (255, 255, 255, 168), inner * 360 / 560)
+        label(draw, (x + w - 16, line_baseline), self.project.get("album") or "歌回切片 / SIDE A",
+              self._flow_font('info', 'album', True), (255, 255, 255, 204), inner * 260 / 560, anchor="rs")
         return image
 
     def _paint_flow_footer(self, seconds=0):
-        image=Image.new('RGBA',(WIDTH,HEIGHT))
-        draw=ImageDraw.Draw(image)
-        label(draw, (96, 1030), self.project.get("footer") or "", font("sans_bold", 14), (255, 255, 255, 210), 520)
+        x, y, w, h = self._flow('footer')
+        image = Image.new('RGBA', (WIDTH, HEIGHT))
+        label(ImageDraw.Draw(image), (x + 6, y + 10 + group_size(self.project, 'footer', 'footer', self.layout)),
+              self.project.get("footer") or "", self._flow_font('footer', 'footer', True), (255, 255, 255, 194),
+              max(0, w - 15))
+        return image
+
+    def _flow_progress_static(self):
+        """Tracks and playback decoration of 进度、时间与播放装饰 (times and fill are ASS)."""
+        image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
+        g = flow_progress_geometry(self._flow('progress'), group_size(self.project, 'progress', 'current', self.layout),
+                                   group_size(self.project, 'progress', 'remaining', self.layout))
+        left, width = g['left'], g['bar_width']
+        draw.rectangle((left, g['bar1'], left + width - 1, g['bar1'] + 2), fill=(255, 255, 255, 97))
+        draw.rectangle((left, g['bar2'], left + width - 1, g['bar2'] + 3), fill=(255, 255, 255, 128))
+        prev, play, nxt = g['controls_x']; cy = g['controls_y']
+        dim, bright = (255, 255, 255, 133), (255, 255, 255, 235)
+        draw.rectangle((prev - 19, cy - 10, prev - 16, cy + 11), fill=dim)
+        draw.polygon(((prev + 19, cy - 11), (prev - 3, cy), (prev + 19, cy + 11)), fill=dim)
+        draw.ellipse((play - 29, cy - 29, play + 29, cy + 29), fill=(255, 248, 244, 255))
+        # A video plays while it is exported, so show the pause symbol (as the preview does when playing).
+        draw.rectangle((play - 8, cy - 11, play - 3, cy + 10), fill="#403541")
+        draw.rectangle((play + 3, cy - 11, play + 8, cy + 10), fill="#403541")
+        draw.polygon(((nxt - 19, cy - 11), (nxt + 3, cy), (nxt - 19, cy + 11)), fill=bright)
+        draw.rectangle((nxt + 15, cy - 10, nxt + 18, cy + 11), fill=bright)
+        return image
+
+    def progress_layer(self):
+        """Static part of the progress element; the moving bar and times come from ASS."""
+        if self.theme == 'flow-player':
+            return self._flow_progress_static()
+        image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
+        if self.theme == 'vinyl-player':
+            draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))
+        elif self.theme == 'hydrogen-player':
+            draw.rectangle((78, 724, 497, 740), outline=hydrogen.theme_ink(self.project)['ink'], width=1)
         return image
 
     def _paint_vinyl_cover(self, seconds=0):

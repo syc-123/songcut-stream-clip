@@ -23,6 +23,10 @@ state.layoutUi = layout.attach({
   isLocked: () => !!state.exportState
 });
 
+// Installed fonts for the 字体 option (scanned by the local service; may take a moment).
+fetch("/api/fonts", { cache: "no-store" }).then(response => response.json())
+  .then(value => state.layoutUi.setFonts(value.fonts)).catch(() => {});
+
 flowBackground.bind();
 vinylBackground.bind();
 bindPanels();

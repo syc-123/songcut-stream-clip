@@ -168,7 +168,7 @@ function createGroupContrast(bg, regions) {
         const blur = state.project[bg.blurKey];
         if (blur > 0) samplerCtx.filter = `blur(${blur / 6}px)`;
         samplerCtx.drawImage(videoEl, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, 320, 180); samplerCtx.restore();
-        const region = regions[group], t = transform || { x: 0, y: 0, scale: 1 };
+        const region = typeof regions === "function" ? regions(group) : regions[group], t = transform || { x: 0, y: 0, scale: 1 };
         const scale = Number(t.scale) || 1, sample = region.sample || [region.x, region.y, region.width, region.height];
         const x = region.x + (Number(t.x) || 0) + (sample[0] - region.x) * scale, y = region.y + (Number(t.y) || 0) + (sample[1] - region.y) * scale;
         const l = Math.max(0, Math.min(319, Math.floor(x / 6))), top = Math.max(0, Math.min(179, Math.floor(y / 6)));
@@ -207,12 +207,10 @@ export const vinylBackground = createMotionBackground({
 });
 
 // Sampling rectangles in canvas pixels; `sample` narrows lyrics to the focus line.
-export const flowContrast = createGroupContrast(flowBackground, {
-  lyrics: { x: 735, y: 0, width: 1185, height: 1080, sample: [810, 460, 950, 110] },
-  info: { x: 90, y: 700, width: 580, height: 80 },
-  progress: { x: 86, y: 786, width: 580, height: 180 },
-  controls: { x: 90, y: 826, width: 470, height: 68 },
-  footer: { x: 90, y: 1006, width: 535, height: 35 }
+// Flow-player elements can be resized, so their rectangles come from the layout.
+export const flowContrast = createGroupContrast(flowBackground, group => {
+  const b = window.SongcutLayout.box(state.project, group);
+  return group === "lyrics" ? { ...b, sample: [b.x + 75, b.y + b.height / 2 - 80, b.width - 235, 110] } : b;
 });
 
 export const vinylContrast = createGroupContrast(vinylBackground, {

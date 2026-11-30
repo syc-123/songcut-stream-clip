@@ -72,6 +72,13 @@ class AssTests(unittest.TestCase):
         self.assertGreater(ass_size(30), 30 * 1.2)   # every CJK UI font is taller than 1.2 em
         self.assertLess(ass_size(30), 30 * 1.6)
 
+    def test_missing_font_falls_back_to_theme_font(self):
+        project = {"theme": "flow-player", "lyrics": LYRICS,
+                   "layouts": {"flow-player": {"lyrics": {"font": "这台电脑没有的字体"}}}}
+        text = ass_text(project, only="lyrics")
+        self.assertNotIn("这台电脑没有的字体", text)
+        self.assertIn("\\fnMicrosoft YaHei", text)
+
     def test_legacy_theme_falls_back_to_flow_layout(self):
         legacy = ass_text({"theme": "paper", "lyrics": LYRICS}, only="lyrics")
         flow = ass_text({"theme": "flow-player", "lyrics": LYRICS}, only="lyrics")

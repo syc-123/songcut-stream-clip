@@ -32,7 +32,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from .common import THEMES, parse_time
+from .common import FONT_LABELS, THEMES, parse_time, system_fonts
 from .export import render_job
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -155,6 +155,12 @@ def shutdown_studio(server: ThreadingHTTPServer) -> None:
     for job in jobs:
         cancel_job(job)
     server.shutdown()
+
+
+def font_list() -> list[dict]:
+    """Installed fonts for the layout editor: Chinese-named common fonts first, then A-Z."""
+    fonts = [{"family": family, "label": entry["label"]} for family, entry in system_fonts().items()]
+    return sorted(fonts, key=lambda item: (item["family"] not in FONT_LABELS, item["label"].lower()))
 
 
 def safe_filename(value) -> str:
@@ -283,6 +289,8 @@ class Handler(SimpleHTTPRequestHandler):
             ffmpeg = find_ffmpeg()
             return self._send_json(200, {"app": APP_ID, "version": APP_VERSION, "available": bool(ffmpeg),
                                          "ass": bool(ffmpeg and ffmpeg_supports_ass(ffmpeg))})
+        if parts == ["api", "fonts"]:
+            return self._send_json(200, {"fonts": font_list()})
         if len(parts) == 4 and parts[:2] == ["api", "exports"]:
             try:
                 job = self._job(parts[2])
@@ -471,6 +479,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     server = SingleInstanceServer(("127.0.0.1", args.port), Handler)
     threading.Thread(target=reap_stale_jobs, daemon=True).start()
+    threading.Thread(target=system_fonts, daemon=True).start()   # warm the font list
     print(f"歌切制作台已启动：http://localhost:{args.port}/", flush=True)
     try:
         server.serve_forever()

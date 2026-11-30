@@ -5,7 +5,7 @@ from PIL import Image
 
 from helpers import solid_cover, split_cover, transparent_cover  # noqa: F401  (sets sys.path)
 from studio.common import cover_image, theme_of
-from studio.layers import LayoutRenderer, normalize_layout, transform_layer
+from studio.layers import LayoutRenderer, flow_cover_art, group_box, group_font, group_size, normalize_layout, transform_layer
 
 THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
 
@@ -14,7 +14,7 @@ class LayoutTests(unittest.TestCase):
     def test_bad_values_fall_back_to_identity(self):
         layout = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {
             "cover": {"scale": float("inf"), "x": float("nan")}, "info": {"visible": False}}}})
-        self.assertEqual(layout["cover"], {"x": 0, "y": 0, "scale": 1, "visible": True})
+        self.assertEqual(layout["cover"], {"x": 0, "y": 0, "scale": 1, "visible": True, "width": 560, "height": 560})
         self.assertFalse(layout["info"]["visible"])
 
     def test_scale_is_clamped(self):
@@ -38,6 +38,41 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(moved.getpixel((10, 10)), (0, 0, 0, 0))
         self.assertGreater(moved.getpixel((150, 120))[3], 0)
         self.assertEqual(moved.getpixel((100, 100))[3], 0)
+
+
+class FlowLayoutTests(unittest.TestCase):
+    def test_progress_and_controls_are_one_element(self):
+        layout = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {"controls": {"x": 50}}}})
+        self.assertNotIn("controls", layout)
+        self.assertIn("progress", layout)
+
+    def test_width_height_font_and_sizes(self):
+        project = {"theme": "flow-player", "layouts": {"flow-player": {"info": {
+            "width": 9999, "height": "40", "font": "SimHei", "sizes": {"title": 30, "artist": -5, "bogus": 3}}}}}
+        info = normalize_layout(project)["info"]
+        self.assertEqual((info["width"], info["height"], info["font"]), (3840, 40, "SimHei"))
+        self.assertEqual(info["sizes"], {"title": 30, "artist": 6, "album": 17})
+        self.assertEqual(group_box(project, "info"), (90, 700, 3840, 40))
+        self.assertEqual(group_font(project, "info"), "SimHei")
+        self.assertEqual(group_font(project, "progress"), "Consolas")
+        self.assertEqual(group_size(project, "info", "album"), 17)
+
+    def test_other_themes_keep_the_simple_transform(self):
+        self.assertEqual(normalize_layout({"theme": "vinyl-player"})["cover"], {"x": 0, "y": 0, "scale": 1, "visible": True})
+
+    def test_rectangular_cover_crops_instead_of_stretching(self):
+        art = flow_cover_art(Image.new("RGBA", (643, 643), (200, 30, 30, 255)), 400, 200)
+        self.assertEqual(art.size, (400, 200))
+        self.assertEqual(art.getpixel((200, 100)), (200, 30, 30, 255))
+        self.assertEqual(art.getpixel((0, 0))[3], 0)   # rounded corner
+
+    def test_text_is_clipped_to_a_shrunken_area(self):
+        project = {"theme": "flow-player", "title": "很长的歌名" * 10,
+                   "layouts": {"flow-player": {"info": {"width": 200, "sizes": {"title": 40}}}}}
+        from studio.layers import clip_to_box
+        image = clip_to_box(LayoutRenderer(project, 3, False).painters["info"](0), group_box(project, "info"))
+        bbox = image.getchannel("A").getbbox()
+        self.assertLessEqual(bbox[2], 90 + 200)
 
 
 class PainterTests(unittest.TestCase):

@@ -43,6 +43,8 @@ sys.path.insert(0, str(ROOT / "tests" / "py"))
 from helpers import FFMPEG, frame_at, split_cover  # noqa: E402
 from studio import server  # noqa: E402
 from studio.export import render_job  # noqa: E402
+from studio.layers import group_box  # noqa: E402
+from studio.common import system_fonts  # noqa: E402
 
 OUTPUT = Path(__file__).resolve().parent / "output"
 SCALE = 4                 # compare at 480x270
@@ -161,8 +163,26 @@ class ParityTests(unittest.TestCase):
         return Image.open(io.BytesIO(data)).convert("RGB"), result["project"]
 
     def test_preview_matches_export(self):
+        self.compare(projects(), "report.json")
+
+    def test_custom_flow_layout_matches_export(self):
+        """流光播放器 with resized areas, other text sizes and a chosen font."""
+        installed = system_fonts()
+        family = next((f for f in ("KaiTi", "SimHei", "Noto Serif CJK SC") if f in installed), "")
+        custom = {"cover": {"width": 420, "height": 300}, "info": {"y": 30, "width": 440, "height": 120, "font": family,
+                                                                     "sizes": {"title": 32, "artist": 22}},
+                  "lyrics": {"width": 1050, "font": family, "sizes": {"main": 48, "translation": 26}},
+                  "progress": {"y": 40, "width": 460, "height": 200, "sizes": {"current": 24, "remaining": 22}},
+                  "footer": {"font": family, "sizes": {"footer": 20}}}
+        project = dict(next(projects())[1], layouts={"flow-player": custom})
+        boxes = {key: group_box(project, key) for key in ("cover", "info", "lyrics", "progress", "footer")}
+        offsets = {key: (value.get("x", 0), value.get("y", 0)) for key, value in custom.items()}
+        regions = {key: (x + offsets[key][0], y + offsets[key][1], w, h) for key, (x, y, w, h) in boxes.items()}
+        self.compare([("flow-player", project)], "report-custom.json", regions, tag="custom")
+
+    def compare(self, items, report_name, regions=None, tag=""):
         report = {}
-        for theme, project in projects():
+        for theme, project in items:
             with self.subTest(theme=theme):
                 project = {**project, "duration": DURATION}
                 previews, resolved = [], None
@@ -174,18 +194,18 @@ class ParityTests(unittest.TestCase):
                     exports = export_frames(resolved, Path(folder), MOMENTS)
                 failures = []
                 for seconds, preview, exported in zip(MOMENTS, previews, exports):
-                    tag = f"{theme}-{seconds:.2f}"
-                    preview.save(OUTPUT / f"{tag}-preview.png")
-                    exported.save(OUTPUT / f"{tag}-export.png")
-                    ImageChops.difference(preview, exported).save(OUTPUT / f"{tag}-diff.png")
-                    for name, box in REGIONS[theme].items():
+                    name = f"{theme}{'-' + tag if tag else ''}-{seconds:.2f}"
+                    preview.save(OUTPUT / f"{name}-preview.png")
+                    exported.save(OUTPUT / f"{name}-export.png")
+                    ImageChops.difference(preview, exported).save(OUTPUT / f"{name}-diff.png")
+                    for region, box in (regions or REGIONS[theme]).items():
                         score = region_difference(preview, exported, box)
-                        report[f"{tag}/{name}"] = round(score, 2)
+                        report[f"{name}/{region}"] = round(score, 2)
                         if score > TOLERANCE:
-                            failures.append(f"{name} @ {seconds}s: {score:.1f} > {TOLERANCE}")
+                            failures.append(f"{region} @ {seconds}s: {score:.1f} > {TOLERANCE}")
                 self.assertFalse(failures, f"{theme} preview and export differ:\n  " + "\n  ".join(failures)
                                  + f"\nSee {OUTPUT}")
-        (OUTPUT / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+        (OUTPUT / report_name).write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

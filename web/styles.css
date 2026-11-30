@@ -320,3 +320,7 @@ body[data-theme="hydrogen-player"] .add-line{border-color:#63798a;color:#eff1f3}
 body[data-theme="flow-player"] #flow-background-controls{background:rgba(27,22,30,.45);border-color:rgba(255,255,255,.18);color:#f6eee9}
 body[data-theme="flow-player"] #flow-background-controls .field-note{color:#ddcdd3}
 body[data-theme="flow-player"] #flow-background-controls label.button{display:inline-block;margin-top:10px}
+.layout-values.layout-two{grid-template-columns:1fr 1fr;margin-top:10px}
+#layout-text-fields{margin-top:10px}
+#layout-text-sizes{margin-top:8px}
+#layout-panel [hidden]{display:none!important}

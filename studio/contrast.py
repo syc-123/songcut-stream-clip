@@ -30,14 +30,15 @@ def sample_rectangle(project, group='lyrics'):
     from .layers import normalize_layout, SCHEMA
     theme = 'vinyl-player' if project.get('theme') == 'vinyl-player' else 'flow-player'
     spec = SCHEMA[theme][group]
-    transform = normalize_layout(project)[group]
+    transform = normalize_layout({**project, 'theme': theme})[group]
     scale = transform['scale']
-    if group == 'lyrics' and theme == 'flow-player':
-        sx, sy, w, h = 810, 460, 950, 110
+    width, height = transform.get('width', spec['width']), transform.get('height', spec['height'])
+    if group == 'lyrics' and theme == 'flow-player':   # the focus line (backgrounds.js flowContrast)
+        sx, sy, w, h = spec['x'] + 75, spec['y'] + height / 2 - 80, width - 235, 110
     elif group == 'lyrics':
         sx, sy, w, h = 1058, 500, 650, 110
     else:
-        sx, sy, w, h = spec['x'], spec['y'], spec['width'], spec['height']
+        sx, sy, w, h = spec['x'], spec['y'], width, height
     x = spec['x'] + transform['x'] + (sx - spec['x']) * scale
     y = spec['y'] + transform['y'] + (sy - spec['y']) * scale
     w *= scale; h *= scale

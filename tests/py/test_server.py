@@ -108,6 +108,15 @@ class HttpTests(unittest.TestCase):
             self.assertEqual(set(status_value), {"app", "version", "available", "ass"})
             self.assertEqual(running.request("GET", "/api/nothing")[0], 404)
 
+    def test_lists_installed_fonts(self):
+        with RunningServer() as running:
+            status, data = running.request("GET", "/api/fonts")
+            self.assertEqual(status, 200)
+            fonts = json.loads(data)["fonts"]
+            self.assertIsInstance(fonts, list)
+            for item in fonts:
+                self.assertEqual(set(item), {"family", "label"})
+
     def test_rejects_other_origins(self):
         with RunningServer() as running:
             status, _ = running.request("POST", "/api/exports", b"{}", {"Origin": "http://evil.example"})

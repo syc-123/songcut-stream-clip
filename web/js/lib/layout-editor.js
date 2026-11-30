@@ -6,21 +6,68 @@
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
   function setSchema(value) { schema = value; }
   function groups(theme) { return schema.themes[theme] || {}; }
+  /** One element's saved settings, completed with defaults from the schema.
+   *  Every element: x, y (offset px), scale, visible. Resizable elements (流光播放器)
+   *  also: width, height (px of the element area), font ("" = default) and sizes
+   *  (px per text, keyed like schema "texts"). */
+  function normalizeTransform(def, saved) {
+    saved = saved && typeof saved === "object" ? saved : {};
+    const t = {x:clamp(finite(saved.x,0),-1920,1920), y:clamp(finite(saved.y,0),-1080,1080),
+      scale:clamp(finite(saved.scale,1),.25,2), visible:saved.visible !== false};
+    if (def.resizable) {
+      t.width = clamp(finite(saved.width, def.width), 20, 3840);
+      t.height = clamp(finite(saved.height, def.height), 20, 2160);
+    }
+    if (def.texts) {
+      t.font = typeof saved.font === "string" ? saved.font.slice(0, 100) : "";
+      t.sizes = {};
+      for (const [key, text] of Object.entries(def.texts)) t.sizes[key] = clamp(finite(saved.sizes?.[key], text.size), 6, 300);
+    }
+    return t;
+  }
   function normalizeLayouts(value) {
     const result = {};
     for (const [theme, defs] of Object.entries(schema.themes)) {
       result[theme] = {};
-      for (const id of Object.keys(defs)) {
+      for (const [id, def] of Object.entries(defs)) {
         let saved = value?.[theme]?.[id] || {};
         if (theme === "vinyl-player" && id === "arm" && value?.[theme]?.arm == null && result[theme].cover) {
           const cover = result[theme].cover, origin = defs.cover, arm = defs.arm;
           saved = {x:cover.x+(origin.x-arm.x)*(1-cover.scale), y:cover.y+(origin.y-arm.y)*(1-cover.scale), scale:cover.scale, visible:cover.visible};
         }
-        result[theme][id] = {x:clamp(finite(saved.x,0),-1920,1920), y:clamp(finite(saved.y,0),-1080,1080),
-          scale:clamp(finite(saved.scale,1),.25,2), visible:saved.visible !== false};
+        result[theme][id] = normalizeTransform(def, saved);
       }
     }
     return result;
+  }
+  /** True when an element differs from its default placement / size / text settings. */
+  function isCustom(theme, id, t) {
+    const def = groups(theme)[id]; if (!def || !t) return false;
+    const base = normalizeTransform(def, {});
+    return JSON.stringify(normalizeTransform(def, t)) !== JSON.stringify(base);
+  }
+  function hasCustomLayout(project) {
+    return Object.keys(groups(project.theme)).some(id => isCustom(project.theme, id, project.layouts?.[project.theme]?.[id]));
+  }
+  /** Element area in unscaled canvas coordinates (drawing happens in this space). */
+  function box(project, id) {
+    const def = groups(project.theme)[id], t = transform(project, id);
+    if (!def) return {x:0, y:0, width:1920, height:1080};
+    return {x:def.x, y:def.y, width:t.width ?? def.width, height:t.height ?? def.height};
+  }
+  function fontOf(project, id) {
+    const def = groups(project.theme)[id] || {};
+    return transform(project, id).font || def.font || "Microsoft YaHei";
+  }
+  function textSize(project, id, key) {
+    const def = groups(project.theme)[id] || {};
+    return transform(project, id).sizes?.[key] ?? def.texts?.[key]?.size ?? 16;
+  }
+  /** CSS font string for canvas text in an element's chosen font. */
+  function cssFont(project, id, key, weight = 400, scale = 1) {
+    const family = fontOf(project, id).replace(/["\\]/g, "");
+    const fallback = groups(project.theme)[id]?.font === "Consolas" ? "Consolas, monospace" : "'Microsoft YaHei','Noto Sans CJK SC',sans-serif";
+    return `${weight} ${textSize(project, id, key) * scale}px "${family}", ${fallback}`;
   }
   function transform(project, id) { return project.layouts?.[project.theme]?.[id] || identity(); }
   function mapPoint(project, id, point) {
@@ -34,8 +81,8 @@
     return {x:b.x+(point.x-b.x-t.x)/t.scale, y:b.y+(point.y-b.y-t.y)/t.scale};
   }
   function bounds(project,id) {
-    const b=groups(project.theme)[id],t=transform(project,id);
-    return {...b,x:b.x+t.x,y:b.y+t.y,width:b.width*t.scale,height:b.height*t.scale};
+    const b=box(project,id),t=transform(project,id);
+    return {x:b.x+t.x,y:b.y+t.y,width:b.width*t.scale,height:b.height*t.scale};
   }
   function hitTest(project,point) {
     for (const id of Object.keys(groups(project.theme)).reverse()) {
@@ -46,16 +93,23 @@
     return null;
   }
   function drawGroup(ctx,project,id,draw) {
-    const b=groups(project.theme)[id]; if(!b) return draw();
+    const def=groups(project.theme)[id]; if(!def) return draw();
     const t=transform(project,id); if(!t.visible) return;
+    const b=box(project,id);
     ctx.save();
-    try { ctx.translate(b.x+t.x,b.y+t.y);ctx.scale(t.scale,t.scale);ctx.translate(-b.x,-b.y);draw(); }
+    try {
+      ctx.translate(b.x+t.x,b.y+t.y);ctx.scale(t.scale,t.scale);ctx.translate(-b.x,-b.y);
+      // Resizable elements never paint outside their area.
+      if(def.resizable){ctx.beginPath();ctx.rect(b.x,b.y,b.width,b.height);ctx.clip();}
+      draw(box(project,id));
+    }
     finally {ctx.restore();}
   }
   function attach({canvas,getProject,onChange,isLocked}) {
     const $=id=>document.getElementById(id), overlay=$("layout-overlay"),toggle=$("layout-edit"), panel=$("layout-panel"), select=$("layout-group");
-    const fields={x:$("layout-x"),y:$("layout-y"),scale:$("layout-scale"),visible:$("layout-visible")};
-    let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="";
+    const fields={x:$("layout-x"),y:$("layout-y"),scale:$("layout-scale"),visible:$("layout-visible"),width:$("layout-width"),height:$("layout-height")};
+    const sizeFields=$("layout-size-fields"),textFields=$("layout-text-fields"),fontSelect=$("layout-font"),sizesBox=$("layout-text-sizes");
+    let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="",fonts=[],textSignature="",sizeInputs={};
     const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>normalizeLayouts({[theme]:value})[theme],['flow-player','vinyl-player','hydrogen-player']);
     const presetStatus=$("preset-status"),presetList=$("preset-list");
     const presetMessage=message=>{presetStatus.textContent=message;};
@@ -87,12 +141,15 @@
       select.value=selected;
       overlay.classList.toggle("hidden",!editing||!supported||locked);
       if(!supported) return;
-      const t=transform(p,selected);
+      const t=transform(p,selected),def=defs[selected]||{};
       for(const [key,input] of Object.entries(fields)) {
         input.disabled=locked;
         if(key==="visible")input.checked=t.visible;
+        else if(t[key]===undefined)continue;
         else if(document.activeElement!==input) input.value=String(Math.round((key==="scale"?t[key]*100:t[key])*10)/10);
       }
+      sizeFields.hidden=!def.resizable;
+      refreshTextFields(p,def,t,locked);
       const sig=JSON.stringify([p.theme,p.layouts,selected,editing,locked]);if(sig===lastSignature)return;lastSignature=sig;
       overlay.replaceChildren();
       if(!editing||locked)return;
@@ -107,6 +164,35 @@
         }
       }
     }
+    function fontLabel(family){return fonts.find(f=>f.family===family)?.label||family;}
+    /** Font dropdown and one size input per text of the selected element. */
+    function refreshTextFields(p,def,t,locked) {
+      textFields.hidden=!def.texts;
+      if(!def.texts)return;
+      const signature=JSON.stringify([p.theme,selected,fonts.length,t.font]);
+      if(signature!==textSignature){
+        textSignature=signature;
+        const options=[["","默认（"+fontLabel(def.font)+"）"],...fonts.map(f=>[f.family,f.label===f.family?f.family:`${f.label}（${f.family}）`])];
+        if(t.font&&!fonts.some(f=>f.family===t.font))options.push([t.font,t.font+"（本机未安装）"]);
+        fontSelect.replaceChildren(...options.map(([value,text])=>{const o=document.createElement("option");o.value=value;o.textContent=text;return o;}));
+        sizeInputs={};
+        sizesBox.replaceChildren(...Object.entries(def.texts).map(([key,text])=>{
+          const label=document.createElement("label"),input=document.createElement("input");
+          label.append(text.label+" ",Object.assign(document.createElement("small"),{textContent:"px"}),input);
+          Object.assign(input,{type:"number",min:"6",max:"300",step:"1"});input.dataset.text=key;
+          input.addEventListener("input",()=>{
+            if(input.value===""||!input.validity.valid)return;
+            const current=transform(getProject(),selected);update({sizes:{...current.sizes,[key]:Number(input.value)}});
+          });
+          sizeInputs[key]=input;return label;
+        }));
+      }
+      fontSelect.value=t.font||"";fontSelect.disabled=locked;
+      for(const [key,input] of Object.entries(sizeInputs)){input.disabled=locked;if(document.activeElement!==input)input.value=String(t.sizes?.[key]??def.texts[key].size);}
+    }
+    /** Installed fonts from the local service: [{family, label}]. */
+    function setFonts(list){fonts=Array.isArray(list)?list:[];textSignature="";refresh();}
+    fontSelect.addEventListener("change",()=>update({font:fontSelect.value}));
     $("preset-save").addEventListener("click",()=>{
       if(isLocked())return;try{const p=getProject();presetStore.save(p.theme,$("preset-name").value,p.layouts[p.theme]);refreshPresets();presetList.value=$("preset-name").value.trim();presetMessage("已保存本主题布局预设。");}catch(error){presetMessage(error.message);}
     });
@@ -127,7 +213,7 @@
     toggle.addEventListener("click",()=>{editing=!editing;drag=null;refresh();});
     select.addEventListener("change",()=>{selected=select.value;refresh();});
     fields.visible.addEventListener("change",()=>update({visible:fields.visible.checked}));
-    for(const key of ["x","y","scale"])fields[key].addEventListener("input",()=>{
+    for(const key of ["x","y","scale","width","height"])fields[key].addEventListener("input",()=>{
       if(fields[key].value===""||!fields[key].validity.valid)return;
       update({[key]:Number(fields[key].value)/(key==="scale"?100:1)});
     });
@@ -149,8 +235,8 @@
     });
     const finish=e=>{if(drag?.id===e.pointerId){drag=null;if(overlay.hasPointerCapture(e.pointerId))overlay.releasePointerCapture(e.pointerId);onChange();}};
     overlay.addEventListener("pointerup",finish);overlay.addEventListener("pointercancel",finish);overlay.addEventListener("lostpointercapture",()=>{drag=null;});
-    refresh();return {refresh,editing:()=>editing&&Object.keys(groups(getProject().theme)).length>0};
+    refresh();return {refresh,setFonts,editing:()=>editing&&Object.keys(groups(getProject().theme)).length>0};
   }
-  const api={setSchema,groups,normalizeLayouts,transform,mapPoint,unmapPoint,bounds,hitTest,drawGroup,attach};
+  const api={setSchema,groups,normalizeLayouts,normalizeTransform,isCustom,hasCustomLayout,transform,box,fontOf,textSize,cssFont,mapPoint,unmapPoint,bounds,hitTest,drawGroup,attach};
   root.SongcutLayout=api;if(typeof module!=="undefined"&&module.exports)module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);

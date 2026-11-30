@@ -124,7 +124,10 @@ function bindMedia() {
 /** Square / circle that the cover or video occupies for the current theme. */
 function activeFrame() {
   switch (state.project.theme) {
-    case "flow-player": return { x: 94, y: 126, size: 560 };
+    case "flow-player": {
+      const b = layout.box(state.project, "cover");
+      return { x: b.x, y: b.y, width: b.width, height: b.height, size: Math.max(b.width, b.height) };
+    }
     case "center-record": return centerRecord.LABEL;
     case "vinyl-player": return vinylTheme.LABEL;
     default: return hydrogenTheme.ART;
@@ -184,7 +187,8 @@ function bindPictureFraming() {
     if (state.layoutUi?.editing() || !layout.transform(project(), "cover").visible) return false;
     const frame = activeFrame();
     if (isRecord()) return Math.hypot(point.x - frame.cx, point.y - frame.cy) <= frame.radius;
-    return point.x >= frame.x && point.x <= frame.x + frame.size && point.y >= frame.y && point.y <= frame.y + frame.size;
+    return point.x >= frame.x && point.x <= frame.x + (frame.width ?? frame.size) &&
+      point.y >= frame.y && point.y <= frame.y + (frame.height ?? frame.size);
   };
   canvas.addEventListener("pointerdown", event => {
     if (state.exportState) return;
