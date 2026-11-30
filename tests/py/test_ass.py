@@ -72,16 +72,20 @@ class AssTests(unittest.TestCase):
         self.assertGreater(ass_size(30), 30 * 1.2)   # every CJK UI font is taller than 1.2 em
         self.assertLess(ass_size(30), 30 * 1.6)
 
-    def test_current_lyric_bold_and_zoom(self):
-        def first_line(options):
-            project = {"theme": "flow-player", "lyrics": LYRICS[:1],
+    def test_current_lyric_zoom_and_line_spacing(self):
+        def events(options):
+            project = {"theme": "flow-player", "lyrics": LYRICS[:2],
                        "layouts": {"flow-player": {"lyrics": {"options": options}}}}
-            return next(line for line in ass_text(project, only="lyrics").splitlines() if "第一句歌词" in line)
-        default, plain, big = first_line({}), first_line({"activeBold": False}), first_line({"activeScale": 200})
-        self.assertIn("\\b1", default)
-        self.assertIn("\\b0", plain)
+            lines = ass_text(project, 3, only="lyrics").splitlines()
+            at_start = [line for line in lines if line.startswith("Dialogue") and ",0:00:00.00," in line]
+            return {text: line for text in ("第一句歌词", "第二句歌词") for line in at_start if text in line}
         size = lambda line: float(re.search(r"\\fs([\d.]+)", line).group(1))
-        self.assertAlmostEqual(size(big) / size(default), 200 / 118, delta=.02)
+        top = lambda line: float(re.search(r"\\pos\([\d.]+,([\d.-]+)\)", line).group(1))
+        default, big, wide = events({}), events({"activeScale": 200}), events({"lineSpacing": 200})
+        self.assertIn("\\b1", default["第一句歌词"])                     # the current line stays bold
+        self.assertAlmostEqual(size(big["第一句歌词"]) / size(default["第一句歌词"]), 200 / 118, delta=.02)
+        gap = lambda e: top(e["第二句歌词"]) - top(e["第一句歌词"])
+        self.assertAlmostEqual(gap(wide) - gap(default), 148 * 33 * 1.18 / 39, delta=2)
 
     def test_missing_font_falls_back_to_theme_font(self):
         project = {"theme": "flow-player", "lyrics": LYRICS,

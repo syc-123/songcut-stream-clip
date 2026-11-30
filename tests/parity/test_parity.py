@@ -172,7 +172,7 @@ class ParityTests(unittest.TestCase):
         custom = {"cover": {"width": 420, "height": 300}, "info": {"y": 30, "width": 440, "height": 120, "font": family,
                                                                      "sizes": {"title": 32, "artist": 22}},
                   "lyrics": {"width": 1050, "font": family, "sizes": {"main": 34, "translation": 18},
-                             "options": {"activeBold": False, "activeScale": 150}},
+                             "options": {"activeScale": 150, "lineSpacing": 130}},
                   "progress": {"y": 40, "width": 460, "height": 200, "sizes": {"current": 24, "remaining": 22}},
                   "footer": {"font": family, "sizes": {"footer": 20}}}
         project = dict(next(projects())[1], layouts={"flow-player": custom})

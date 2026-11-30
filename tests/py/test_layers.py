@@ -59,13 +59,13 @@ class FlowLayoutTests(unittest.TestCase):
 
     def test_current_lyric_options_and_old_sizes(self):
         fresh = normalize_layout({"theme": "flow-player"})["lyrics"]
-        self.assertEqual(fresh["options"], {"activeBold": True, "activeScale": 118})
+        self.assertEqual(fresh["options"], {"activeScale": 118, "lineSpacing": 100})
         old = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {"lyrics": {"sizes": {"main": 39}}}}})
         self.assertAlmostEqual(old["lyrics"]["sizes"]["main"], 33, delta=.05)
         new = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {"lyrics": {
-            "sizes": {"main": 39}, "options": {"activeBold": False, "activeScale": 50}}}}})["lyrics"]
+            "sizes": {"main": 39}, "options": {"activeBold": False, "activeScale": 50, "lineSpacing": 400}}}}})["lyrics"]
         self.assertEqual(new["sizes"]["main"], 39)
-        self.assertEqual(new["options"], {"activeBold": False, "activeScale": 100})
+        self.assertEqual(new["options"], {"activeScale": 100, "lineSpacing": 300})
 
     def test_other_themes_keep_the_simple_transform(self):
         self.assertEqual(normalize_layout({"theme": "vinyl-player"})["cover"], {"x": 0, "y": 0, "scale": 1, "visible": True})

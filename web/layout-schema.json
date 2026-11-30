@@ -54,17 +54,19 @@
           }
         },
         "options": {
-          "activeBold": {
-            "label": "当前歌词加粗",
-            "type": "boolean",
-            "default": true
-          },
           "activeScale": {
             "label": "当前歌词放大",
             "type": "percent",
             "default": 118,
             "min": 100,
             "max": 250
+          },
+          "lineSpacing": {
+            "label": "行间距",
+            "type": "percent",
+            "default": 100,
+            "min": 50,
+            "max": 300
           }
         },
         "legacySizes": {

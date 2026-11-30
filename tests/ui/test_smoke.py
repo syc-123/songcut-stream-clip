@@ -94,10 +94,11 @@ class SmokeTests(unittest.TestCase):
 
                 # Current-lyric options of 歌词与翻译.
                 page.select_option("#layout-group", "lyrics")
-                page.uncheck("#layout-text-options input[data-option='activeBold']")
+                self.assertEqual(page.query_selector_all("#layout-text-options input[type='checkbox']"), [])
                 page.fill("#layout-text-options input[data-option='activeScale']", "150")
+                page.fill("#layout-text-options input[data-option='lineSpacing']", "130")
                 options = page.evaluate("window.SongcutStudio.project().layouts['flow-player'].lyrics.options")
-                self.assertEqual(options, {"activeBold": False, "activeScale": 150})
+                self.assertEqual(options, {"activeScale": 150, "lineSpacing": 130})
 
                 # Elements without text have no font controls; controls are part of progress.
                 page.select_option("#layout-group", "cover")

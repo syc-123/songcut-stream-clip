@@ -235,12 +235,14 @@ def _flow_lyrics_frame(project: dict) -> dict:
     layout = normalize_layout(project)
     x, y, w, h = group_box(project, "lyrics", layout)
     # Sizes are for the other lines; the current line is enlarged by 当前歌词放大 (%).
+    # 行间距 (%) multiplies the default line distance, which follows the text size.
     zoom = group_option(project, "lyrics", "activeScale", layout) / 100
+    line_spacing = group_option(project, "lyrics", "lineSpacing", layout) / 100
     main = group_size(project, "lyrics", "main", layout)
     translation = group_size(project, "lyrics", "translation", layout)
     return {"x": x + 75, "center": y + h / 2 - 20, "width": max(0, w - 235), "main": main, "zoom": zoom,
-            "translation": translation, "spacing": 148 * main * zoom / 39, "gap": 17 * main * zoom / 39 + translation * zoom,
-            "bold": group_option(project, "lyrics", "activeBold", layout),
+            "translation": translation, "spacing": 148 * main * zoom / 39 * line_spacing,
+            "gap": 17 * main * zoom / 39 + translation * zoom,
             "family": group_font(project, "lyrics", layout), "clip": _box_clip((x, y, w, h))}
 
 
@@ -259,10 +261,9 @@ def _add_player_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: li
         opacity = active_progress if active else max(.13, 1 - distance * .25)
         blur = 0 if active else min(5, distance * 1.35)
         px = frame["main"] * (frame["zoom"] if active else 1)
-        bold = frame["bold"] if active else True
         color, alpha = colors["active" if active else "idle"]
-        content = fit_text(line.get("text") or "（空白歌词）", family_font(family, max(1, round(px)), bold), frame["width"])
-        _text(events, start_cs, end_cs, content, frame["x"], y, px, color, alpha * opacity, bold=bold, blur=blur,
+        content = fit_text(line.get("text") or "（空白歌词）", family_font(family, max(1, round(px)), True), frame["width"])
+        _text(events, start_cs, end_cs, content, frame["x"], y, px, color, alpha * opacity, bold=True, blur=blur,
               family=family, clip=clip)
         if line.get("translation"):
             px = frame["translation"] * (frame["zoom"] if active else 1)

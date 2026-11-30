@@ -140,11 +140,12 @@ export function drawFlow() {
     const base = scrolling ? Math.floor(center) : selected;
     const frac = scrolling ? center - base : 0;
     // Sizes are for the other lines; the current line is enlarged by 当前歌词放大 (%).
+    // 行间距 (%) multiplies the default line distance, which follows the text size.
     const zoom = layout.optionOf(project, "lyrics", "activeScale") / 100;
-    const activeWeight = layout.optionOf(project, "lyrics", "activeBold") ? 700 : 400;
+    const lineSpacing = layout.optionOf(project, "lyrics", "lineSpacing") / 100;
     const activeMain = size("lyrics", "main") * zoom, activeTranslation = size("lyrics", "translation") * zoom;
     const x = b.x + 75, centerY = b.y + b.height / 2 - 20, maxWidth = Math.max(0, b.width - 235);
-    const spacing = 148 * activeMain / 39, translationGap = 17 * activeMain / 39 + activeTranslation;
+    const spacing = 148 * activeMain / 39 * lineSpacing, translationGap = 17 * activeMain / 39 + activeTranslation;
     if (!lines.length) {
       ctx.fillStyle = contrast ? contrast.active : palette.empty;
       ctx.font = font("lyrics", "main", 400, zoom * 34 / 39);
@@ -162,7 +163,7 @@ export function drawFlow() {
       ctx.globalAlpha = active ? activeProgress : Math.max(.13, 1 - distance * .25);
       ctx.filter = "none";
       ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
-      ctx.font = font("lyrics", "main", active ? activeWeight : 600, active ? zoom : 1);
+      ctx.font = font("lyrics", "main", active ? 700 : 600, active ? zoom : 1);
       const lyricText = fitText(line.text || "（空白歌词）", maxWidth);
       if (active) ctx.fillText(lyricText, x, y);
       else flowTextCache.draw(ctx, lyricText, x, y, blur);
