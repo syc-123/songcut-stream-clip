@@ -31,8 +31,7 @@ export function updateThemeControls() {
   document.body.dataset.theme = theme;
   el["theme-select"].value = theme;
   el["flow-background-controls"].classList.toggle("hidden", theme !== "flow-player");
-  el["flow-bg-blur"].value = String(project.flowBackgroundBlur);
-  el["flow-bg-blur-value"].textContent = String(project.flowBackgroundBlur);
+  updateFlowBlurControl();
   el["center-record-controls"].classList.toggle("hidden", theme !== "center-record");
   el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
   el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
@@ -47,6 +46,16 @@ export function updateThemeControls() {
   updateHydrogenControls();
   updateVinylBackgroundControls();
   updateVisualControls();
+}
+
+/** The 流光 blur slider shows the value of whichever background is on screen. */
+export function updateFlowBlurControl() {
+  const key = flowBackground.activeBlurKey();
+  el["flow-bg-blur"].value = String(state.project[key]);
+  el["flow-bg-blur-value"].textContent = String(state.project[key]);
+  el["flow-bg-blur-target"].textContent = flowBackground.file
+    ? "当前调整：导入的动态背景。0 为清晰原画。"
+    : "当前调整：封面 / 视频的柔焦背景。0 为清晰原画。";
 }
 
 export function updateHydrogenControls() {

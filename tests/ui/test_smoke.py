@@ -58,6 +58,12 @@ class SmokeTests(unittest.TestCase):
                     page.select_option("#theme-select", theme)
                 page.click("#lyric-style-scroll")
 
+                # Background blur slider: without a dynamic background it adjusts the cover backdrop.
+                page.eval_on_selector("#flow-bg-blur", "e => { e.value = 12; e.dispatchEvent(new Event('input')); }")
+                self.assertEqual(page.evaluate("window.SongcutStudio.project().flowAmbientBlur"), 12)
+                self.assertEqual(page.evaluate("window.SongcutStudio.project().flowBackgroundBlur"), 0)
+                self.assertIn("柔焦背景", page.text_content("#flow-bg-blur-target"))
+
                 # Free layout: enter edit mode and drag the cover; the layout must change.
                 page.click("#layout-edit")
                 box = page.query_selector("#preview").bounding_box()

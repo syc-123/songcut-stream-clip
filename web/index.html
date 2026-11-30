@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261130">
+  <link rel="stylesheet" href="styles.css?v=20261130b">
 </head>
 <body>
   <header class="topbar">
@@ -108,8 +108,9 @@
           <label class="button ghost" for="flow-bg-input">＋ 导入背景视频 / GIF</label>
           <input id="flow-bg-input" type="file" accept="video/*,.gif,image/gif" hidden>
           <div class="vinyl-speed-control">
-            <label for="flow-bg-blur">背景模糊度 <output id="flow-bg-blur-value" for="flow-bg-blur">0</output></label>
-            <input id="flow-bg-blur" type="range" min="0" max="30" step="1" value="0" aria-label="背景模糊度">
+            <label for="flow-bg-blur">背景模糊度 <output id="flow-bg-blur-value" for="flow-bg-blur">40</output></label>
+            <input id="flow-bg-blur" type="range" min="0" max="100" step="1" value="40" aria-label="背景模糊度">
+            <small id="flow-bg-blur-target">当前调整：封面 / 视频的柔焦背景。0 为清晰原画。</small>
           </div>
           <button id="flow-bg-remove" class="remove-cover" type="button">恢复取色背景</button>
           <p id="flow-bg-status" class="field-note">背景静音播放，时长不足会循环；重新打开项目后需要重新选择素材。</p>
@@ -204,16 +205,16 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="js/lib/lyric-parser.js?v=20261130"></script>
-  <script src="js/lib/video-frame.js?v=20261130"></script>
-  <script src="js/lib/vinyl-theme.js?v=20261130"></script>
-  <script src="js/lib/hydrogen-theme.js?v=20261130"></script>
-  <script src="js/lib/center-record.js?v=20261130"></script>
-  <script src="js/lib/flow-text-cache.js?v=20261130"></script>
-  <script src="js/lib/layout-presets.js?v=20261130"></script>
-  <script src="js/lib/layout-editor.js?v=20261130"></script>
-  <script src="js/lib/background-timing.js?v=20261130"></script>
-  <script src="js/lib/lyric-contrast.js?v=20261130"></script>
-  <script type="module" src="js/app/main.js?v=20261130"></script>
+  <script src="js/lib/lyric-parser.js?v=20261130b"></script>
+  <script src="js/lib/video-frame.js?v=20261130b"></script>
+  <script src="js/lib/vinyl-theme.js?v=20261130b"></script>
+  <script src="js/lib/hydrogen-theme.js?v=20261130b"></script>
+  <script src="js/lib/center-record.js?v=20261130b"></script>
+  <script src="js/lib/flow-text-cache.js?v=20261130b"></script>
+  <script src="js/lib/layout-presets.js?v=20261130b"></script>
+  <script src="js/lib/layout-editor.js?v=20261130b"></script>
+  <script src="js/lib/background-timing.js?v=20261130b"></script>
+  <script src="js/lib/lyric-contrast.js?v=20261130b"></script>
+  <script type="module" src="js/app/main.js?v=20261130b"></script>
 </body>
 </html>

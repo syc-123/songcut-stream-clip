@@ -26,6 +26,7 @@ export function blankProject() {
     lyrics: [],
     flowBackgroundName: "",
     flowBackgroundBlur: 0,
+    flowAmbientBlur: 40,
     lyricDisplay: "timeline",
     vinylBackgroundMode: "video-color",
     vinylMotionName: "", vinylBackgroundBlur: 0,
@@ -48,7 +49,9 @@ export function normalizeProject(input) {
     if (typeof value[key] === "string") base[key] = value[key];
   }
   const blur = Number(value.flowBackgroundBlur);
-  if (Number.isFinite(blur)) base.flowBackgroundBlur = Math.max(0, Math.min(30, blur));
+  if (Number.isFinite(blur)) base.flowBackgroundBlur = Math.max(0, Math.min(100, blur));
+  const ambientBlur = Number(value.flowAmbientBlur);
+  if (Number.isFinite(ambientBlur)) base.flowAmbientBlur = Math.max(0, Math.min(100, ambientBlur));
   const vinylBlur = Number(value.vinylBackgroundBlur);
   if (Number.isFinite(vinylBlur)) base.vinylBackgroundBlur = Math.max(0, Math.min(30, vinylBlur));
   if (value.visualSource === "cover") base.visualSource = "cover";

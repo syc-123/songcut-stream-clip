@@ -87,6 +87,20 @@ class CommandTests(unittest.TestCase):
             self.assertTrue(any((path / "fonts").iterdir()))
             self.assertIn(family, (path / "layout-lyrics.ass").read_text(encoding="utf-8"))
 
+    def test_video_backdrop_blur_follows_the_setting(self):
+        for blur, expected in ((None, "gblur=sigma=20,"), (0, None), (60, "gblur=sigma=30,")):
+            with self.subTest(blur=blur), tempfile.TemporaryDirectory() as folder:
+                project = {"theme": "flow-player", "lyrics": []}
+                if blur is not None:
+                    project["flowAmbientBlur"] = blur
+                job = job_for(Path(folder), project, use_video=True)
+                graph = graph_of(build_command(job, "ffmpeg", 60, build_assets(job)))
+                ambient = graph.split("[ambient_src]tpad", 1)[1].split("[ambient]")[0]
+                if expected:
+                    self.assertIn(expected, ambient)
+                else:
+                    self.assertNotIn("gblur", ambient)
+
     def test_dynamic_background_loops_and_blurs(self):
         for blur in (0, 12):
             with self.subTest(blur=blur), tempfile.TemporaryDirectory() as folder:

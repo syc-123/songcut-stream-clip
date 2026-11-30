@@ -95,6 +95,16 @@ class PainterTests(unittest.TestCase):
         self.assertGreater(w[0], w[2])
         self.assertGreater(c[2], c[0])
 
+    def test_backdrop_blur_setting_changes_the_background(self):
+        from PIL import ImageChops, ImageStat
+        project = {"theme": "flow-player", "coverData": split_cover()}
+        sharp = LayoutRenderer({**project, "flowAmbientBlur": 0}, 3, False).background.convert("RGB")
+        soft = LayoutRenderer({**project, "flowAmbientBlur": 80}, 3, False).background.convert("RGB")
+        default = LayoutRenderer(project, 3, False).background.convert("RGB")
+        edge = (400, 250, 900, 500)   # around the blue / red boundary of the cover
+        self.assertGreater(max(ImageStat.Stat(ImageChops.difference(sharp.crop(edge), soft.crop(edge))).mean), 2)
+        self.assertNotEqual(default.tobytes(), sharp.tobytes())
+
     def test_transparent_cover_keeps_solid_backing(self):
         flow = LayoutRenderer({"theme": "flow-player", "coverData": transparent_cover()}, 3, False)
         self.assertEqual(flow.painters["cover"](0).getpixel((374, 406)), (23, 38, 49, 255))

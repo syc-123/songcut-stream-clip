@@ -205,7 +205,7 @@ def _box_clip(box) -> tuple:
 
 
 def _add_flow_progress(events: list[str], duration_cs: int, duration: float, project: dict, colors: dict) -> None:
-    """流光播放器 progress: bars, knob and times inside the element area (see render-flow.js)."""
+    """流光播放器 progress: the growing bar and the times inside the element area (see render-flow.js)."""
     layout = normalize_layout(project)
     box = group_box(project, "progress", layout)
     current, remaining_px = (group_size(project, "progress", key, layout) for key in ("current", "remaining"))
@@ -214,15 +214,10 @@ def _add_flow_progress(events: list[str], duration_cs: int, duration: float, pro
     clip = _box_clip(box)
     total_ms = round(duration * 1000)
     clip_tag = "\\clip(" + ",".join(map(str, clip)) + ")"
-    for y, height, alpha in ((g["bar1"], 3, .96), (g["bar2"], 4, .93)):
-        tags = (f"\\an7\\pos({g['left']:g},{y:g})\\c&HFFFFFF&\\alpha&H{round((1 - alpha) * 255):02X}&"
-                f"\\fscx0\\t(0,{total_ms},\\fscx100){clip_tag}\\p1")
-        width = g["bar_width"]
-        _event(events, 0, duration_cs, "{" + tags + "}" + f"m 0 0 l {width:g} 0 {width:g} {height} 0 {height}" + "{\\p0}", 3)
-    x0, x1, y = g["left"] - 8, g["left"] + g["bar_width"] - 8, g["bar2"] - 6
-    tags = (f"\\an7\\move({x0:g},{y:g},{x1:g},{y:g},0,{total_ms})\\c&HFFFFFF&\\alpha&H{round(.07 * 255):02X}&"
-            f"{clip_tag}\\p1")
-    _event(events, 0, duration_cs, "{" + tags + "}" + _knob_shape(16) + "{\\p0}", 4)
+    tags = (f"\\an7\\pos({g['left']:g},{g['bar']:g})\\c&HFFFFFF&\\alpha&H{round(.04 * 255):02X}&"
+            f"\\fscx0\\t(0,{total_ms},\\fscx100){clip_tag}\\p1")
+    width = g["bar_width"]
+    _event(events, 0, duration_cs, "{" + tags + "}" + f"m 0 0 l {width:g} 0 {width:g} 3 0 3" + "{\\p0}", 3)
     style = dict(key="time", family=family, bold=True, layer=3, clip=clip)
     for second in range(math.ceil(duration)):
         _text(events, second * 100, min(duration_cs, (second + 1) * 100), format_time(second),

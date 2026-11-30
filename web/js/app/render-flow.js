@@ -12,10 +12,10 @@ const flowTextCache = window.SongcutFlowTextCache.createFlowTextCache(() => docu
 
 // Blurred copy of the cover / video used as the ambient backdrop.
 const backdropCanvas = document.createElement("canvas");
-backdropCanvas.width = 480;
-backdropCanvas.height = 270;
+backdropCanvas.width = 960;
+backdropCanvas.height = 540;
 const backdropCtx = backdropCanvas.getContext("2d");
-let cachedBackdropImage = null;
+let cachedBackdropImage = null, cachedBackdropBlur = -1;
 
 function drawBackdrop() {
   const project = state.project;
@@ -31,14 +31,16 @@ function drawBackdrop() {
     const scale = Math.max(backdropCanvas.width / sw, backdropCanvas.height / sh);
     const cw = backdropCanvas.width / scale;
     const ch = backdropCanvas.height / scale;
-    if (source !== state.coverImage || cachedBackdropImage !== source) {
+    const blur = project.flowAmbientBlur;   // px at 1920x1080; the backdrop is drawn at half size
+    if (source !== state.coverImage || cachedBackdropImage !== source || cachedBackdropBlur !== blur) {
       backdropCtx.fillStyle = "#172631";
       backdropCtx.fillRect(0, 0, backdropCanvas.width, backdropCanvas.height);
       backdropCtx.save();
-      backdropCtx.filter = "blur(10px) saturate(.75)";
+      backdropCtx.filter = `blur(${blur / 2}px) saturate(.75)`;
       backdropCtx.drawImage(source, (sw - cw) / 2, (sh - ch) / 2, cw, ch, 0, 0, backdropCanvas.width, backdropCanvas.height);
       backdropCtx.restore();
       cachedBackdropImage = source === state.coverImage ? source : null;
+      cachedBackdropBlur = blur;
     }
     ctx.drawImage(backdropCanvas, 0, 0, canvas.width, canvas.height);
   } else {
@@ -60,10 +62,11 @@ function drawBackdrop() {
 export function flowProgressGeometry(b, currentSize, remainingSize) {
   const timeBaseline = b.y + 6 + Math.max(currentSize, remainingSize);
   const left = b.x + 10, barWidth = Math.max(0, b.width - 22);
-  const bar1 = timeBaseline + 10, bar2 = b.y + b.height - 16;
+  const bar = timeBaseline + 10;
   return {
-    timeBaseline, left, right: b.x + b.width - 12, barWidth, bar1, bar2,
-    controlsY: bar1 + (bar2 - bar1) * 0.3077,
+    timeBaseline, left, right: b.x + b.width - 12, barWidth, bar,
+    // Buttons sit midway between the bar and the bottom of the element (never closer than 40 px).
+    controlsY: Math.max(bar + 40, (bar + b.y + b.height) / 2),
     controlsX: [0.1774, 0.4731, 0.7724].map(f => left + barWidth * f)
   };
 }
@@ -183,16 +186,9 @@ export function drawFlow() {
     ctx.fillText("−" + formatTime(Math.max(0, total - now)), g.right, g.timeBaseline);
     ctx.textAlign = "left";
     ctx.fillStyle = tone([255, 255, 255], .38);
-    ctx.fillRect(g.left, g.bar1, g.barWidth, 3);
+    ctx.fillRect(g.left, g.bar, g.barWidth, 3);
     ctx.fillStyle = tone([255, 255, 255], .96);
-    ctx.fillRect(g.left, g.bar1, g.barWidth * progress, 3);
-    ctx.fillStyle = tone([255, 255, 255], .5);
-    ctx.fillRect(g.left, g.bar2, g.barWidth, 4);
-    ctx.fillStyle = tone([255, 255, 255], .93);
-    ctx.fillRect(g.left, g.bar2, g.barWidth * progress, 4);
-    ctx.beginPath();
-    ctx.arc(g.left + g.barWidth * progress, g.bar2 + 2, 8, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(g.left, g.bar, g.barWidth * progress, 3);
     // Playback decoration: previous / play-pause / next, spread along the bar.
     const [prev, play, next] = g.controlsX, cy = g.controlsY;
     ctx.fillStyle = tone([255, 255, 255], .52);

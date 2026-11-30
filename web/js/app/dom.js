@@ -23,7 +23,7 @@ const ids = [
   "video-zoom", "video-zoom-value", "video-reset", "visual-help", "remove-cover",
   "vinyl-background-controls", "vinyl-bg-video", "vinyl-bg-image", "vinyl-bg-input", "vinyl-bg-remove", "vinyl-bg-status",
   "vinyl-speed", "vinyl-speed-value",
-  "flow-background-controls", "flow-bg-input", "flow-bg-blur", "flow-bg-blur-value", "flow-bg-remove", "flow-bg-status",
+  "flow-background-controls", "flow-bg-input", "flow-bg-blur", "flow-bg-blur-value", "flow-bg-blur-target", "flow-bg-remove", "flow-bg-status",
   "vinyl-motion-input", "vinyl-motion-blur", "vinyl-motion-blur-value", "vinyl-motion-remove", "vinyl-motion-status",
   "translation-text", "translation-import", "translation-file", "translation-result",
   "export-hint", "layout-export-note", "shutdown-screen", "layout-toolbar-hint", "layout-edit"

@@ -92,9 +92,9 @@ def flow_progress_geometry(box, current_size, remaining_size):
     x, y, w, h = box
     time_baseline = y + 6 + max(current_size, remaining_size)
     left, bar_width = x + 10, max(0, w - 22)
-    bar1, bar2 = time_baseline + 10, y + h - 16
+    bar = time_baseline + 10
     return {'time_baseline': time_baseline, 'left': left, 'right': x + w - 12, 'bar_width': bar_width,
-            'bar1': bar1, 'bar2': bar2, 'controls_y': bar1 + (bar2 - bar1) * 0.3077,
+            'bar': bar, 'controls_y': max(bar + 40, (bar + y + h) / 2),
             'controls_x': [left + bar_width * f for f in (0.1774, 0.4731, 0.7724)]}
 
 
@@ -110,6 +110,11 @@ def flow_cover_art(artwork, width, height):
     ImageDraw.Draw(mask).rounded_rectangle((0, 0, width - 1, height - 1), radius=12, fill=255)
     art.putalpha(mask)
     return art
+
+
+def ambient_blur(project):
+    """流光 backdrop blur in px at 1920x1080 (cover / video picture behind everything)."""
+    return finite(project.get('flowAmbientBlur'), 40, 0, 100)
 
 
 def clip_to_box(image, box):
@@ -265,7 +270,9 @@ class LayoutRenderer:
             artwork = cover_image(self.project.get("coverData", ""))
             ambient=Image.new("RGBA",(WIDTH,HEIGHT),(23,38,49,255))
             if artwork is not None:
-                source=ImageOps.fit(artwork,(WIDTH,HEIGHT),Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(45))
+                source=ImageOps.fit(artwork,(WIDTH,HEIGHT),Image.Resampling.LANCZOS)
+                blur=ambient_blur(self.project)
+                if blur: source=source.filter(ImageFilter.GaussianBlur(blur))
                 source=ImageEnhance.Color(source).enhance(.75)
                 ambient.alpha_composite(source)
             image=Image.alpha_composite(ambient,wash)
@@ -313,13 +320,12 @@ class LayoutRenderer:
         return image
 
     def _flow_progress_static(self):
-        """Tracks and playback decoration of 进度、时间与播放装饰 (times and fill are ASS)."""
+        """Track and playback decoration of 进度、时间与播放装饰 (times and fill are ASS)."""
         image = Image.new('RGBA', (WIDTH, HEIGHT)); draw = ImageDraw.Draw(image)
         g = flow_progress_geometry(self._flow('progress'), group_size(self.project, 'progress', 'current', self.layout),
                                    group_size(self.project, 'progress', 'remaining', self.layout))
         left, width = g['left'], g['bar_width']
-        draw.rectangle((left, g['bar1'], left + width - 1, g['bar1'] + 2), fill=(255, 255, 255, 97))
-        draw.rectangle((left, g['bar2'], left + width - 1, g['bar2'] + 3), fill=(255, 255, 255, 128))
+        draw.rectangle((left, g['bar'], left + width - 1, g['bar'] + 2), fill=(255, 255, 255, 97))
         prev, play, nxt = g['controls_x']; cy = g['controls_y']
         dim, bright = (255, 255, 255, 133), (255, 255, 255, 235)
         draw.rectangle((prev - 19, cy - 10, prev - 16, cy + 11), fill=dim)

@@ -10,7 +10,8 @@ def background_blur(project):
         value = float(project.get(key, 0))
     except (TypeError, ValueError):
         return 0.0
-    return min(30.0, max(0.0, value)) if math.isfinite(value) else 0.0
+    limit = 30.0 if project.get('theme') == 'vinyl-player' else 100.0
+    return min(limit, max(0.0, value)) if math.isfinite(value) else 0.0
 
 def timeline(samples, rate=RATE):
     state = None

@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 from .ass import write_alpha_ass, write_ass
 from .common import font_face, theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
-from .layers import SCHEMA, LayoutRenderer, clip_to_box, group_box, normalize_layout, transform_layer
+from .layers import SCHEMA, LayoutRenderer, ambient_blur, clip_to_box, group_box, normalize_layout, transform_layer
 
 WIDTH, HEIGHT = 1920, 1080
 VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
@@ -188,9 +188,11 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
             graph.append("[1:v]null[cover_src]")
     elif theme == "flow-player" and job["use_video"]:
         graph.append("[1:v]split=2[ambient_src][cover_src]" if assets["dynamic_cover"] else "[1:v]null[ambient_src]")
+        blur = ambient_blur(project)   # px at full size; blurred at half size like the preview
+        blur_filter = f"gblur=sigma={blur / 2:g}," if blur else ""
         graph.append(f"[ambient_src]tpad=stop_mode=clone:stop_duration={duration:.6f},fps={fps},"
-                     "scale=480:270:force_original_aspect_ratio=increase:flags=bilinear,crop=480:270,"
-                     "boxblur=6:2,scale=1920:1080:flags=bilinear,eq=saturation=0.75[ambient]")
+                     "scale=960:540:force_original_aspect_ratio=increase:flags=bilinear,crop=960:540,"
+                     f"{blur_filter}scale=1920:1080:flags=bilinear,eq=saturation=0.75[ambient]")
         graph.append("[ambient][0:v]overlay=0:0:format=auto[base0]")
     else:
         graph.append("[0:v]format=rgba[base0]")

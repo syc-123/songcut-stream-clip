@@ -5,12 +5,12 @@ import { el } from "./dom.js";
 import { state } from "./state.js";
 import { saveDraft } from "./draft.js";
 import { drawPreview } from "./render.js";
-import { status, updateVinylBackgroundControls } from "./ui.js";
+import { status, updateVinylBackgroundControls, updateFlowBlurControl } from "./ui.js";
 
 const timing = window.SongcutBackgroundTiming;
 const lyricContrast = window.SongcutLyricContrast;
 
-function createMotionBackground({ theme, nameKey, blurKey, ids, previewId, onStatus }) {
+function createMotionBackground({ theme, nameKey, blurKey, stillBlurKey, ids, previewId, onStatus }) {
   const videoEl = document.createElement("video");
   videoEl.muted = true; videoEl.loop = true; videoEl.playsInline = true; videoEl.hidden = true;
   videoEl.id = previewId;
@@ -44,6 +44,8 @@ function createMotionBackground({ theme, nameKey, blurKey, ids, previewId, onSta
     if (plan.play) videoEl.play().catch(() => {});
     if (plan.pause && !bg.priming) videoEl.pause();
   };
+
+  bg.activeBlurKey = () => (stillBlurKey && !bg.file ? stillBlurKey : blurKey);
 
   bg.status = () => {
     const name = state.project[nameKey];
@@ -114,8 +116,11 @@ function createMotionBackground({ theme, nameKey, blurKey, ids, previewId, onSta
       if (file) await load(file);
     });
     el[ids.blur].addEventListener("input", event => {
-      state.project[blurKey] = Math.max(0, Math.min(30, Number(event.target.value) || 0));
-      el[ids.blurValue].textContent = String(state.project[blurKey]);
+      // Without a dynamic background the slider adjusts the still backdrop (if the theme has one).
+      const key = bg.activeBlurKey();
+      const limit = stillBlurKey ? 100 : 30;
+      state.project[key] = Math.max(0, Math.min(limit, Number(event.target.value) || 0));
+      el[ids.blurValue].textContent = String(state.project[key]);
       bg.contrastReset(); saveDraft(); drawPreview();
     });
     el[ids.remove].addEventListener("click", () => {
@@ -194,8 +199,8 @@ function createGroupContrast(bg, regions) {
 }
 
 export const flowBackground = createMotionBackground({
-  theme: "flow-player", nameKey: "flowBackgroundName", blurKey: "flowBackgroundBlur",
-  previewId: "flow-background-preview-video",
+  theme: "flow-player", nameKey: "flowBackgroundName", blurKey: "flowBackgroundBlur", stillBlurKey: "flowAmbientBlur",
+  previewId: "flow-background-preview-video", onStatus: () => updateFlowBlurControl(),
   ids: { input: "flow-bg-input", blur: "flow-bg-blur", blurValue: "flow-bg-blur-value", remove: "flow-bg-remove", status: "flow-bg-status" }
 });
 
