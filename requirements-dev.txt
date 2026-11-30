@@ -1,0 +1,4 @@
+-r requirements.txt
+# Preview <-> export parity test (tests/parity). Then: python -m playwright install chromium
+# (or set SONGCUT_CHROME to a local Chrome / Edge executable).
+playwright

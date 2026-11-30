@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const theme = require('../center-record.js');
+const theme = require('../../web/js/lib/center-record.js');
 
 test('歌词切换时旧句淡出上移，新句淡入归位', () => {
   const lines = [{time:0,text:'第一句'},{time:2,text:'第二句'}];

@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {parseLyricText,matchTranslations}=require('../lyric-parser.js');
+const {parseLyricText,matchTranslations}=require('../../web/js/lib/lyric-parser.js');
 test('screenshot colon hundredths work for pasted and imported originals and translations',()=>{
  const raw='[00:12:95]原文甲\n[00:15:52]原文乙\n[00:19:07]原文丙\n[01:03:25]原文丁';
  for(const allowUntimed of [true,false]) {

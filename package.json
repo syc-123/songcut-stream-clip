@@ -1,0 +1,13 @@
+{
+  "name": "songcut-studio",
+  "private": true,
+  "description": "Dev tooling only: lint and JS unit tests. The app itself needs no Node.",
+  "scripts": {
+    "lint": "eslint web/js tests/js",
+    "test": "node --test tests/js"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "globals": "^15.0.0"
+  }
+}

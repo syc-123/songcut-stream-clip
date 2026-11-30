@@ -1,0 +1,192 @@
+"""Preview ↔ export parity.
+
+The preview (JS canvas, web/js/app/render-*.js) and the export (Python layers + ASS,
+studio/) draw every theme twice. This test renders the same project at the same
+moment both ways and compares them region by region, so a change made on only
+one side shows up as a failing region instead of a surprise in the final video.
+
+How it works
+  1. Start the local service and open the page in headless Chrome (Playwright).
+  2. window.SongcutStudio.render(project, t) returns the canvas as PNG.
+  3. Export the same project with the real pipeline (studio.export.render_job)
+     on a silent audio track and grab the frame at t with FFmpeg.
+  4. Downscale both to 480x270 and compare the mean colour difference in each
+     layout region (cover, info, lyrics, ...). Text antialiasing and font hinting
+     differ between Chrome and libass/Pillow, so small differences are expected;
+     moved, missing or recoloured elements are not.
+
+Run:  python -m unittest discover -s tests/parity -v
+Needs FFmpeg and `pip install playwright` + `python -m playwright install chromium`
+(or a local Chrome / Edge). Diff images are written to tests/parity/output/.
+"""
+from __future__ import annotations
+
+import base64
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "py"))
+
+from helpers import FFMPEG, frame_at, split_cover  # noqa: E402
+from studio import server  # noqa: E402
+from studio.export import render_job  # noqa: E402
+
+OUTPUT = Path(__file__).resolve().parent / "output"
+SCALE = 4                 # compare at 480x270
+# Mean absolute difference (0-255, averaged over RGB) allowed per region.
+# Override with SONGCUT_PARITY_TOLERANCE when calibrating on a new machine.
+TOLERANCE = float(os.environ.get("SONGCUT_PARITY_TOLERANCE", "14"))
+DURATION = 2.0
+LYRICS = [
+    {"time": "00:00.00", "text": "第一句歌词 Preview", "translation": "first line"},
+    {"time": "00:00.60", "text": "第二句歌词 Export", "translation": "second line"},
+    {"time": "00:01.40", "text": "第三句歌词", "translation": ""},
+]
+# Regions are (x, y, width, height) in 1920x1080 canvas pixels.
+REGIONS = {
+    "flow-player": {"cover": (94, 126, 560, 560), "info": (90, 700, 580, 80), "progress": (86, 786, 580, 180),
+                    "lyrics": (760, 120, 1100, 840), "footer": (90, 1006, 535, 35)},
+    "vinyl-player": {"record": (300, 260, 500, 500), "arm": (420, 155, 365, 205), "info": (1040, 110, 700, 165),
+                     "lyrics": (1030, 296, 730, 520), "progress": (100, 896, 1720, 66), "controls": (838, 970, 250, 72)},
+    "hydrogen-player": {"cover": (60, 112, 456, 456), "header": (44, 20, 720, 48), "info": (74, 580, 430, 88),
+                        "progress": (74, 690, 430, 56), "lyrics": (574, 116, 1294, 884), "volume": (74, 902, 430, 50)},
+    "center-record": {"record": (700, 150, 520, 520), "arm": (930, 15, 200, 280), "info": (460, 700, 1000, 110),
+                      "lyrics": (260, 840, 1400, 120), "background": (0, 0, 400, 1080)},
+}
+# Moments to compare: a still line, the middle of a 0.3 s transition, and later.
+MOMENTS = (0.3, 0.72, 1.6)
+
+
+def browser_executable() -> str | None:
+    for candidate in (os.environ.get("SONGCUT_CHROME"), shutil.which("google-chrome"), shutil.which("chromium"),
+                      r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                      r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"):
+        if candidate and Path(candidate).is_file():
+            return candidate
+    return None
+
+
+def playwright_available() -> bool:
+    return importlib.util.find_spec("playwright") is not None
+
+
+def projects():
+    cover = split_cover()
+    yield "flow-player", {"theme": "flow-player", "title": "测试歌曲", "artist": "主播", "footer": "FOOTER",
+                          "coverData": cover, "visualSource": "cover", "lyrics": LYRICS, "lyricDisplay": "scroll"}
+    yield "vinyl-player", {"theme": "vinyl-player", "title": "测试歌曲", "artist": "主播", "album": "出处",
+                           "coverData": cover, "visualSource": "cover", "lyrics": LYRICS, "lyricDisplay": "scroll"}
+    yield "hydrogen-player", {"theme": "hydrogen-player", "title": "测试歌曲", "artist": "主播",
+                              "coverData": cover, "visualSource": "cover", "lyrics": LYRICS, "lyricDisplay": "scroll"}
+    yield "center-record", {"theme": "center-record", "title": "测试歌曲", "artist": "主播",
+                            "coverData": cover, "visualSource": "cover", "lyrics": LYRICS}
+
+
+def silent_audio(folder: Path) -> Path:
+    target = folder / "silence.m4a"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                    "-t", str(DURATION), "-c:a", "aac", str(target)], check=True)
+    return target
+
+
+def export_frames(project: dict, folder: Path, moments) -> list[Image.Image]:
+    job = {"path": folder, "source": silent_audio(folder), "duration": DURATION, "use_video": False,
+           "project": project, "placement": None, "lock": threading.Lock(), "state": "preparing-overlay",
+           "progress": 0, "process": None}
+    render_job(job, FFMPEG, lambda job, process: None, lambda job, keep_output=False: None)
+    if job["state"] != "done":
+        raise AssertionError(job.get("error"))
+    return [frame_at(folder / "output.mp4", t) for t in moments]
+
+
+def region_difference(a: Image.Image, b: Image.Image, box) -> float:
+    x, y, w, h = (round(v / SCALE) for v in box)
+    small = lambda image: image.resize((1920 // SCALE, 1080 // SCALE), Image.Resampling.BOX).crop((x, y, x + w, y + h))
+    return sum(ImageStat.Stat(ImageChops.difference(small(a), small(b))).mean) / 3
+
+
+@unittest.skipUnless(FFMPEG, "FFmpeg not installed")
+@unittest.skipUnless(playwright_available(), "pip install playwright")
+class ParityTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from playwright.sync_api import sync_playwright
+        cls.server = server.SingleInstanceServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.playwright = sync_playwright().start()
+        executable = browser_executable()
+        try:
+            cls.browser = cls.playwright.chromium.launch(executable_path=executable) if executable \
+                else cls.playwright.chromium.launch()
+        except Exception as exc:  # no bundled browser and no local Chrome / Edge
+            cls.playwright.stop()
+            cls.server.shutdown()
+            raise unittest.SkipTest(f"no Chromium available: {exc}")
+        cls.page = cls.browser.new_page(viewport={"width": 1600, "height": 1000})
+        errors = []
+        cls.page.on("pageerror", lambda error: errors.append(str(error)))
+        cls.page.goto(f"http://127.0.0.1:{cls.server.server_port}/")
+        cls.page.wait_for_function("window.SongcutStudio !== undefined", timeout=15000)
+        if errors:
+            raise AssertionError("page errors: " + "; ".join(errors))
+        OUTPUT.mkdir(exist_ok=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.browser.close()
+        cls.playwright.stop()
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def preview(self, project: dict, seconds: float) -> tuple[Image.Image, dict]:
+        result = self.page.evaluate(
+            """async ([project, seconds]) => {
+                const png = await window.SongcutStudio.render(project, seconds);
+                return {png, project: window.SongcutStudio.project()};
+            }""", [project, seconds])
+        data = base64.b64decode(result["png"].split(",", 1)[1])
+        return Image.open(io.BytesIO(data)).convert("RGB"), result["project"]
+
+    def test_preview_matches_export(self):
+        report = {}
+        for theme, project in projects():
+            with self.subTest(theme=theme):
+                project = {**project, "duration": DURATION}
+                previews, resolved = [], None
+                for seconds in MOMENTS:
+                    image, resolved = self.preview(project, seconds)
+                    previews.append(image)
+                # The page samples cover colours into the project; export exactly what it shows.
+                with tempfile.TemporaryDirectory() as folder:
+                    exports = export_frames(resolved, Path(folder), MOMENTS)
+                failures = []
+                for seconds, preview, exported in zip(MOMENTS, previews, exports):
+                    tag = f"{theme}-{seconds:.2f}"
+                    preview.save(OUTPUT / f"{tag}-preview.png")
+                    exported.save(OUTPUT / f"{tag}-export.png")
+                    ImageChops.difference(preview, exported).save(OUTPUT / f"{tag}-diff.png")
+                    for name, box in REGIONS[theme].items():
+                        score = region_difference(preview, exported, box)
+                        report[f"{tag}/{name}"] = round(score, 2)
+                        if score > TOLERANCE:
+                            failures.append(f"{name} @ {seconds}s: {score:.1f} > {TOLERANCE}")
+                self.assertFalse(failures, f"{theme} preview and export differ:\n  " + "\n  ".join(failures)
+                                 + f"\nSee {OUTPUT}")
+        (OUTPUT / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    unittest.main()

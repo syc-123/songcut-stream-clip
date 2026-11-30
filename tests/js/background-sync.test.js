@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {planSync} = require('../background-timing.js');
+const {planSync} = require('../../web/js/lib/background-timing.js');
 const base={playing:true,ready:4,seeking:false,paused:false,time:5,target:5.2,duration:12,now:2000,lastSeek:0};
 test('small timing drift does not cause video seeks',()=>assert.equal(planSync(base).seek,null));
 test('buffering never pauses background while audio plays',()=>assert.deepEqual(planSync({...base,ready:1,seeking:true}),{seek:null,play:false,pause:false}));

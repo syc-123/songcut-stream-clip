@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 let theme;
-try { theme = require('../hydrogen-theme.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+try { theme = require('../../web/js/lib/hydrogen-theme.js'); } catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
 const available = () => assert.ok(theme, '氢音主题尚未实现');
 const pixels = rgb => new Uint8ClampedArray([...rgb, 255, ...rgb, 255]);
 

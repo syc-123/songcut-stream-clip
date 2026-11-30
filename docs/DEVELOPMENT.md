@@ -1,0 +1,104 @@
+# 开发说明
+
+## 目录结构
+
+```
+启动制作台.bat / 关闭制作台.bat   启动、关闭本机服务（python -m studio / python -m studio.close）
+web/                            浏览器页面（由本机服务直接提供，没有构建步骤）
+  index.html, styles.css
+  layout-schema.json            各主题可排版元素的原始位置（前后端共用）
+  js/lib/                       可单独测试的小模块（经典脚本，同时支持 Node require）
+  js/app/                       编辑器本体（ES modules，入口 main.js）
+studio/                         Python 包：本机服务 + 视频导出
+tests/js/                       node --test
+tests/py/                       python -m unittest（含真实 FFmpeg 端到端导出）
+tests/parity/                   预览 ↔ 导出一致性测试（Playwright + FFmpeg）
+examples/                       示例歌词
+docs/history/                   早期各功能的设计记录（描述的是当时的实现，仅供参考）
+```
+
+### web/js/app（编辑器）
+
+| 模块 | 职责 |
+|---|---|
+| `main.js` | 启动：载入草稿、绑定事件、首次绘制、播放循环；`window.SongcutStudio` 自动化钩子 |
+| `state.js` | 共享的可变状态（`state.project`、当前媒体、当前时间、导出状态） |
+| `dom.js` | 固定的页面元素引用；缺少元素会在启动时直接报错 |
+| `project.js` | 项目默认值、导入 JSON 的规范化（旧主题迁移）、时间工具（纯函数） |
+| `draft.js` | IndexedDB 草稿自动保存 |
+| `render.js` | `drawPreview()` 按主题分发 |
+| `render-flow.js` / `render-vinyl.js` / `render-common.js` | 流光、黑胶的预览绘制和共用绘图工具；氢音、居中唱片在 `js/lib/` |
+| `backgrounds.js` | 流光 / 黑胶共用的动态背景和自动深浅色 |
+| `ui.js` | 让面板控件与项目保持一致 |
+| `transport.js` | 播放条、进度、逐帧重绘 |
+| `lyrics-editor.js` | 歌词时间线面板 |
+| `bindings.js` | 素材、歌曲信息、画面拖动、主题设置的事件绑定 |
+| `export.js` | 保存 / 导入 JSON、导出 PNG、导出视频 |
+
+### studio（本机服务与导出）
+
+| 模块 | 职责 |
+|---|---|
+| `server.py` | HTTP 服务（只监听 127.0.0.1）、导出任务的生命周期 |
+| `export.py` | **唯一的导出管线**：静态图层 + ASS 动画交给 FFmpeg 合成 |
+| `layers.py` | 用 Pillow 把每个主题元素画成透明图层，按自由排版移动 / 缩放 |
+| `ass.py` | 把歌词和进度动画写成 ASS 字幕，由 libass 在 FFmpeg 里逐帧渲染 |
+| `contrast.py` | 动态背景亮度采样（自动深浅色） |
+| `common.py` | 字体、时间解析、调色板、封面裁切 |
+| `hydrogen.py` / `center_record.py` | 氢音、居中唱片的配色与歌词运动曲线 |
+
+## 导出是怎么做的
+
+```
+项目 JSON ──► layers.py ──► 背景 PNG + 各元素透明 PNG（按排版移动/缩放）
+          └─► ass.py    ──► layout-lyrics.ass / layout-progress.ass
+原视频 / 封面 / 动态背景 ┐
+                         ├─► FFmpeg filter graph（overlay + rotate + ass） ──► MP4
+上述 PNG 与 ASS ─────────┘
+```
+
+视频帧不经过 Python，所以导出速度主要取决于 FFmpeg 编码。帧率：封面区域用视频画面时 60 帧，用音频加封面时 30 帧（`export.py` 中的 `VIDEO_FPS` / `STILL_FPS`）。
+
+HTTP 接口见 `studio/server.py` 顶部注释。
+
+## 预览和导出是两套绘制
+
+每个主题都画了两遍：浏览器里用 Canvas（`web/js/app/render-*.js`、`web/js/lib/hydrogen-theme.js`、`center-record.js`），导出时用 Pillow + ASS（`studio/layers.py`、`studio/ass.py`）。**改主题外观时两边都要改。**对应关系：
+
+| 主题 | 预览 | 导出 |
+|---|---|---|
+| 流光播放器 | `render-flow.js` | `layers.py` `_paint_flow_*`，`ass.py` `_add_player_lyrics` |
+| 黑胶歌词 | `render-vinyl.js`、`lib/vinyl-theme.js` | `layers.py` `_paint_vinyl_*`，`ass.py` `_add_vinyl_lyrics` |
+| 氢音播放器 | `lib/hydrogen-theme.js` | `layers.py` `_paint_hydrogen_*`，`hydrogen.py`，`ass.py` `_add_hydrogen_lyrics` |
+| 居中唱片 | `lib/center-record.js` | `layers.py` `_paint_center_*`，`center_record.py`，`ass.py` |
+
+漏改一边会被 `tests/parity` 发现：它用同一个项目在同一时刻分别截取预览和成片画面，按区域比较。
+
+## 测试
+
+```bat
+:: Python（需要 Pillow；装了 FFmpeg 时会额外跑真实导出）
+python -m unittest discover -s tests/py -v
+
+:: 前端小模块
+node --test tests/js
+
+:: 预览 ↔ 导出一致性（需要 FFmpeg、Chrome / Edge）
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests/parity -v
+```
+
+一致性测试会把每个对比画面写到 `tests/parity/output/`：`*-preview.png`、`*-export.png`、`*-diff.png`，以及各区域的差异分数 `report.json`。Chrome 和 libass 的文字抗锯齿本来就略有差别，所以设置了容差（默认 14，可以用环境变量 `SONGCUT_PARITY_TOLERANCE` 调整）。超过容差的区域会列在失败信息里。
+
+静态检查（可选）：
+
+```bat
+npm install
+npm run lint
+```
+
+## 约定
+
+- 导出相关的错误信息直接显示给用户，写中文、说明怎么解决。
+- 素材只发往 `127.0.0.1` 的本机服务；POST 接口会拒绝其他来源（Origin）。
+- 项目 JSON 永远向后兼容：旧字段在 `normalizeProject()`（前端）和 `theme_of()` / `normalize_layout()`（后端）里迁移，不要直接报错。

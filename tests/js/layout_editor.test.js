@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const editor = require('../layout-editor.js');
-const schema = require('../layout-schema.json');
+const editor = require('../../web/js/lib/layout-editor.js');
+const schema = require('../../web/layout-schema.json');
 test('vinyl arm is independently editable and legacy record transforms preserve placement', () => {
  const old={x:100,y:-30,scale:1.5,visible:false};
  const layouts=editor.normalizeLayouts({'vinyl-player':{cover:old}});

@@ -1,0 +1,140 @@
+"""The single export pipeline: assets, FFmpeg graph, and real end-to-end renders."""
+import json
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageChops, ImageStat
+
+from helpers import FFMPEG, FFPROBE, LYRICS, frame_at, make_media, split_cover, transparent_cover
+from studio.export import build_assets, build_command, export_fps, render_job
+
+THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+PLACEMENT = {"dx": -250, "dy": 0, "dw": 1143, "dh": 643}
+
+
+def job_for(path, project, *, use_video, duration=1.0, source=None, background=None):
+    job = {"path": path, "source": source or path / "source.media", "duration": duration, "use_video": use_video,
+           "project": project, "placement": PLACEMENT if use_video else None,
+           "lock": threading.Lock(), "state": "preparing-overlay", "progress": 0, "process": None}
+    if background:
+        job["background"] = background
+    return job
+
+
+def graph_of(command):
+    return command[command.index("-filter_complex") + 1]
+
+
+class CommandTests(unittest.TestCase):
+    def test_assets_and_graph_for_every_theme_and_source(self):
+        for theme in THEMES:
+            for use_video in (True, False):
+                with self.subTest(theme=theme, video=use_video), tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder)
+                    job = job_for(path, {"theme": theme, "lyrics": LYRICS, "coverData": split_cover()}, use_video=use_video)
+                    assets = build_assets(job)
+                    command = build_command(job, "ffmpeg", export_fps(job), assets)
+                    graph = graph_of(command)
+                    self.assertIn("ass=layout-lyrics.ass", graph)
+                    self.assertTrue((path / "layout-background.png").is_file())
+                    self.assertIn("1:a:0?", command)
+                    self.assertEqual(command[command.index("-r") + 1], "60" if use_video else "30")
+                    if theme in ("vinyl-player", "center-record"):
+                        self.assertIn("rotate=2*PI*t/40", graph)
+
+    def test_custom_layout_moves_cover_and_hides_groups(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            project = {"theme": "flow-player", "lyrics": LYRICS,
+                       "layouts": {"flow-player": {"cover": {"x": 60, "scale": .5}, "progress": {"visible": False}}}}
+            job = job_for(path, project, use_video=True)
+            assets = build_assets(job)
+            graph = graph_of(build_command(job, "ffmpeg", 60, assets))
+            self.assertNotIn("layout-progress.ass", graph)
+            self.assertIn("scale=280:280", graph)          # 560 px cover at 50 %
+            self.assertIn("overlay=154:126", graph)         # 94+60 = 154: moved by the layout transform
+
+    def test_dynamic_background_loops_and_blurs(self):
+        for blur in (0, 12):
+            with self.subTest(blur=blur), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)
+                job = job_for(path, {"theme": "flow-player", "lyrics": [], "flowBackgroundBlur": blur},
+                              use_video=False, background=path / "bg.mp4")
+                command = build_command(job, "ffmpeg", 30, build_assets(job))
+                self.assertIn("-stream_loop", command)
+                self.assertEqual("gblur=sigma=12" in graph_of(command), blur == 12)
+
+    def test_transparent_record_cover_keeps_backing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            build_assets(job_for(path, {"theme": "vinyl-player", "lyrics": [], "coverData": transparent_cover()}, use_video=False))
+            with Image.open(path / "layout-cover-source.png") as image:
+                self.assertEqual(image.getpixel((150, 150)), (23, 38, 49))
+
+
+@unittest.skipUnless(FFMPEG and FFPROBE, "FFmpeg not installed")
+class EndToEndTests(unittest.TestCase):
+    """Run the real pipeline on a 1 s clip for every theme and both source kinds."""
+
+    def render(self, root, name, project, use_video, background=None):
+        path = root / name
+        path.mkdir()
+        source = make_media(path, video=use_video)
+        job = job_for(path, project, use_video=use_video, source=source, background=background)
+        cleaned = []
+        render_job(job, FFMPEG, lambda job, process: None,
+                   lambda job, keep_output=False: cleaned.append(keep_output))
+        self.assertEqual(job["state"], "done", job.get("error"))
+        return path / "output.mp4"
+
+    def probe(self, output):
+        result = subprocess.run([FFPROBE, "-v", "error", "-show_streams", "-of", "json", str(output)],
+                                capture_output=True, text=True, check=True)
+        return json.loads(result.stdout)["streams"]
+
+    def test_every_theme_exports_video_and_audio(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for theme in THEMES:
+                for use_video in (True, False):
+                    with self.subTest(theme=theme, video=use_video):
+                        project = {"theme": theme, "lyrics": LYRICS, "title": "测试", "coverData": split_cover(),
+                                   "lyricDisplay": "scroll"}
+                        output = self.render(root, f"{theme}-{use_video}", project, use_video)
+                        streams = self.probe(output)
+                        video = next(s for s in streams if s["codec_type"] == "video")
+                        self.assertEqual((video["width"], video["height"]), (1920, 1080))
+                        self.assertEqual(video["r_frame_rate"], "60/1" if use_video else "30/1")
+                        self.assertTrue(any(s["codec_type"] == "audio" for s in streams))
+
+    def test_lyrics_change_the_picture_over_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.render(Path(folder), "flow", {"theme": "flow-player", "lyrics": LYRICS}, False)
+            before, after = frame_at(output, .2), frame_at(output, .9)
+            diff = ImageChops.difference(before.crop((780, 300, 1800, 800)), after.crop((780, 300, 1800, 800)))
+            self.assertGreater(max(ImageStat.Stat(diff).mean), .5)
+
+    def test_hidden_arm_is_absent_from_the_video(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            frames = []
+            for visible in (True, False):
+                project = {"theme": "vinyl-player", "lyrics": [], "layouts": {"vinyl-player": {"arm": {"visible": visible}}}}
+                frames.append(frame_at(self.render(root, f"arm-{visible}", project, True), .1))
+            diff = ImageChops.difference(frames[0], frames[1]).crop((430, 160, 770, 345))
+            self.assertGreater(max(ImageStat.Stat(diff).mean), 1.0)
+
+    def test_dynamic_background_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "bg").mkdir()
+            background = make_media(root / "bg", video=True, duration=.5)
+            output = self.render(root, "bg-flow", {"theme": "flow-player", "lyrics": LYRICS}, False, background)
+            self.assertEqual(frame_at(output, .3).size, (1920, 1080))
+
+
+if __name__ == "__main__":
+    unittest.main()

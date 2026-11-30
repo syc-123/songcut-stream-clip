@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createFlowTextCache}=require('../flow-text-cache.js');
+const {createFlowTextCache}=require('../../web/js/lib/flow-text-cache.js');
 function fixture() {
  let count=0;
  const make=()=>{count++; return {width:0,height:0,getContext:()=>({fillText(){},set filter(v){},set font(v){},set fillStyle(v){},set textBaseline(v){}})};};

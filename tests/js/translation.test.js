@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {matchTranslations}=require('../lyric-parser.js');
+const {matchTranslations}=require('../../web/js/lib/lyric-parser.js');
 const rows=[{time:'00:12.95',translation:''},{time:'00:15.52',translation:'已有'},{time:'00:19.07',translation:''}];
 test('timestamps match by time instead of shifted line order, metadata ignored',()=>{
  const r=matchTranslations(rows,'[by:author]\n[00:19:07]第三句\n[00:12:95]第一句\n[00:99.00]无效\n[00:20.00]未匹配');

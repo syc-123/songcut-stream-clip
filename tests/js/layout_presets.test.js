@@ -1,6 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {createPresetStore}=require('../layout-presets.js');
+const {createPresetStore}=require('../../web/js/lib/layout-presets.js');
 function fixture(){const data=new Map();return createPresetStore({getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)}, (theme,x)=>x, ['flow-player','vinyl-player','hydrogen-player']);}
 test('save named layouts per theme, apply via independent copy, delete',()=>{
  const s=fixture(),layout={cover:{x:20,y:0,scale:1,visible:true}};

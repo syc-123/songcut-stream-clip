@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { backgroundTime } = require('../background-timing.js');
+const { backgroundTime } = require('../../web/js/lib/background-timing.js');
 test('short backgrounds loop to match song time and seek safely', () => {
   assert.equal(backgroundTime(7.5, 3), 1.5);
   assert.equal(backgroundTime(6, 3), 0);

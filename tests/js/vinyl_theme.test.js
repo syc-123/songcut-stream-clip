@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 test('video palette stays a dark tonal gradient and keeps the source hue', () => {
-  const { gradientColorsFromPixels } = require('../vinyl-theme.js');
+  const { gradientColorsFromPixels } = require('../../web/js/lib/vinyl-theme.js');
   const redBlueFrame = new Uint8ClampedArray([
     40, 70, 160, 255, 50, 90, 180, 255,
     25, 55, 145, 255, 45, 75, 170, 255,
@@ -16,13 +16,13 @@ test('video palette stays a dark tonal gradient and keeps the source hue', () =>
 });
 
 test('unusable dark frame falls back to a readable blue gradient', () => {
-  const { gradientColorsFromPixels, DEFAULT_GRADIENT } = require('../vinyl-theme.js');
+  const { gradientColorsFromPixels, DEFAULT_GRADIENT } = require('../../web/js/lib/vinyl-theme.js');
   const colors = gradientColorsFromPixels(new Uint8ClampedArray([0, 0, 0, 255, 1, 1, 1, 255]));
   assert.deepEqual(colors, DEFAULT_GRADIENT);
 });
 
 test('record rotation defaults to a gentle 40-second turn and accepts a slower setting', () => {
-  const { rotationAngle, normalizeSecondsPerTurn } = require('../vinyl-theme.js');
+  const { rotationAngle, normalizeSecondsPerTurn } = require('../../web/js/lib/vinyl-theme.js');
   assert.equal(normalizeSecondsPerTurn(undefined), 40);
   assert.equal(normalizeSecondsPerTurn(55), 55);
   assert.equal(normalizeSecondsPerTurn(300), 80);

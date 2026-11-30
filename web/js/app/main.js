@@ -5,6 +5,7 @@ import { state } from "./state.js";
 import { loadDraft, draftReadable, saveDraft } from "./draft.js";
 import { drawPreview } from "./render.js";
 import { status, refreshAll } from "./ui.js";
+import { normalizeProject } from "./project.js";
 import { animationLoop } from "./transport.js";
 import { renderLyricEditor, bindLyricsEditor } from "./lyrics-editor.js";
 import { bindExport } from "./export.js";
@@ -36,3 +37,21 @@ if (!draftReadable()) {
   status("本机草稿读取失败，已暂停自动保存以保护原有数据。请保存当前 JSON，并检查浏览器存储权限后重新打开。", true);
 }
 requestAnimationFrame(animationLoop);
+
+// Small automation hook used by tests/parity: render a project at a given time and
+// return the canvas as a PNG data URL once its images have loaded.
+window.SongcutStudio = {
+  async render(project, seconds) {
+    state.project = normalizeProject(project);
+    state.currentTime = seconds;
+    refreshAll();
+    renderLyricEditor();
+    const loaded = () => (!state.project.coverData || state.coverImage) &&
+      (!state.project.vinylBackgroundData || state.vinylBackgroundImage);
+    for (let tries = 0; !loaded() && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+    await document.fonts.ready;
+    drawPreview();
+    return canvas.toDataURL("image/png");
+  },
+  project: () => structuredClone(state.project)
+};

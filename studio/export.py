@@ -151,7 +151,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     if job.get("background"):
         inputs["background_video"] = index; index += 1
         cmd += ["-stream_loop", "-1", "-t", f"{duration:.6f}", "-threads", "1", "-i", str(job["background"])]
-    for group in assets["adaptive_groups"]:
+    for group in assets.get("adaptive_groups", []):
         inputs["contrast_" + group] = index; index += 1
         cmd += ["-f", "rawvideo", "-pixel_format", "gray", "-video_size", "2x2", "-framerate", "5",
                 "-i", str(path / f"layout-contrast-{group}.raw")]
@@ -184,11 +184,11 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         if assets["dynamic_cover"] and job["use_video"]:
             graph.append("[1:v]null[cover_src]")
 
-    for group in assets["adaptive_groups"]:
+    for group in assets.get("adaptive_groups", []):
         count = 2 if group == "progress" and group in assets["layers"] else 1
         graph.append(f"[{inputs['contrast_' + group]}:v]scale=1920:1080:flags=neighbor,format=gray,split={count}"
                      + "".join(f"[contrast_{group}_{i}]" for i in range(count)))
-    contrast_count = {group: 0 for group in assets["adaptive_groups"]}
+    contrast_count = {group: 0 for group in assets.get("adaptive_groups", [])}
 
     def adapt(layer: str, group: str) -> str:
         """Blend a light layer with its inverted copy following the sampled brightness."""

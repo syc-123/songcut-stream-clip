@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { chooseTone, blendTone } = require('../lyric-contrast.js');
+const { chooseTone, blendTone } = require('../../web/js/lib/lyric-contrast.js');
 test('hysteresis keeps lyric color steady around the threshold', () => {
  assert.equal(chooseTone(.8,'light'),'dark');
  assert.equal(chooseTone(.5,'light'),'light');
