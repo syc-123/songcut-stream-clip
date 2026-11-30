@@ -36,6 +36,11 @@ export function updateThemeControls() {
   el["center-record-controls"].classList.toggle("hidden", theme !== "center-record");
   el["center-record-speed"].value = String(project.vinylSecondsPerTurn);
   el["center-record-speed-value"].textContent = `${project.vinylSecondsPerTurn} 秒/圈`;
+  const layoutSupported = Object.keys(window.SongcutLayout.groups(theme)).length > 0;
+  el["layout-toolbar-hint"].textContent = layoutSupported
+    ? "点“编辑排版”后，可拖动画面元素、拖右下角等比缩放"
+    : "“居中唱片”主题不支持自由排版；流光播放器、黑胶歌词、氢音播放器可以编辑。";
+  el["layout-edit"].title = layoutSupported ? "进入 / 退出排版编辑" : "当前主题不支持自由排版";
   const chrome = THEME_CHROME[theme] || THEME_CHROME["flow-player"];
   document.querySelector('meta[name="theme-color"]').content = chrome[0];
   el["export-status"].style.color = chrome[1];

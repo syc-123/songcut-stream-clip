@@ -26,7 +26,7 @@ const ids = [
   "flow-background-controls", "flow-bg-input", "flow-bg-blur", "flow-bg-blur-value", "flow-bg-remove", "flow-bg-status",
   "vinyl-motion-input", "vinyl-motion-blur", "vinyl-motion-blur-value", "vinyl-motion-remove", "vinyl-motion-status",
   "translation-text", "translation-import", "translation-file", "translation-result",
-  "export-hint", "layout-export-note", "shutdown-screen"
+  "export-hint", "layout-export-note", "shutdown-screen", "layout-toolbar-hint", "layout-edit"
 ];
 
 /** el["some-id"] -> element. Missing ids fail loudly at start-up instead of later. */

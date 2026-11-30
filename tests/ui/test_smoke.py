@@ -57,6 +57,21 @@ class SmokeTests(unittest.TestCase):
                 for theme in ("vinyl-player", "hydrogen-player", "center-record", "flow-player"):
                     page.select_option("#theme-select", theme)
                 page.click("#lyric-style-scroll")
+
+                # Free layout: enter edit mode and drag the cover; the layout must change.
+                page.click("#layout-edit")
+                box = page.query_selector("#preview").bounding_box()
+                scale = box["width"] / 1920
+                start = (box["x"] + 300 * scale, box["y"] + 400 * scale)
+                page.mouse.move(*start)
+                page.mouse.down()
+                page.mouse.move(start[0] + 60, start[1] + 30, steps=6)
+                page.mouse.up()
+                cover = page.evaluate("window.SongcutStudio.project().layouts['flow-player'].cover")
+                self.assertGreater(cover["x"], 20)
+                self.assertGreater(cover["y"], 10)
+                self.assertNotEqual(page.input_value("#layout-x"), "0")
+                page.click("#layout-edit")
                 page.click("#play-toggle")
                 page.wait_for_timeout(300)
                 page.click("#play-toggle")

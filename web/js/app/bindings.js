@@ -187,9 +187,15 @@ function bindPictureFraming() {
     return point.x >= frame.x && point.x <= frame.x + frame.size && point.y >= frame.y && point.y <= frame.y + frame.size;
   };
   canvas.addEventListener("pointerdown", event => {
-    if (state.exportState || !canAdjustPicture()) return;
+    if (state.exportState) return;
     const point = canvasPoint(event);
-    if (!insideCover(point)) return;
+    if (!canAdjustPicture() || !insideCover(point)) {
+      // Outside edit mode a drag only pans the picture inside the cover; say how to move elements.
+      if (!state.layoutUi?.editing() && Object.keys(layout.groups(project().theme)).length) {
+        status("要移动或缩放画面中的元素，请先点预览上方的“编辑排版”。");
+      }
+      return;
+    }
     const transform = currentTransform();
     state.videoDrag = {
       id: event.pointerId, startX: point.x, startY: point.y,
