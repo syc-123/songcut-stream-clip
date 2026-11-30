@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node (only used for tests / lint)
+node_modules
+
+# Tool / editor state
+.superpowers/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Local FFmpeg copy and test artifacts
+ffmpeg/
+tests/parity/output/
+*.mp4

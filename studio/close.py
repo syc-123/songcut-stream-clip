@@ -1,4 +1,4 @@
-"""Stop this studio's local HTTP service from a desktop shortcut."""
+"""Stop the running studio service (used by 关闭制作台.bat): python -m studio.close"""
 
 from __future__ import annotations
 

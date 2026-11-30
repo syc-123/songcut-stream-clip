@@ -46,7 +46,6 @@
     return null;
   }
   function drawGroup(ctx,project,id,draw) {
-    if (root.SongcutPendantBeforeGroup) root.SongcutPendantBeforeGroup(id);
     const b=groups(project.theme)[id]; if(!b) return draw();
     const t=transform(project,id); if(!t.visible) return;
     ctx.save();

@@ -1,2 +1,5 @@
-# Auto detect text files and perform LF normalization
+# Normalize text files to LF in the repository.
 * text=auto
+# Windows batch files must keep CRLF line endings to run reliably in cmd.exe.
+*.bat text eol=crlf
+*.png binary

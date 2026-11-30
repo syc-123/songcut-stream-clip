@@ -1,13 +1,12 @@
-"""Independent industrial player layout shared by Pillow and ASS exports."""
+"""Hydrogen-player theme: colours, background and lyric motion shared by layers and ASS."""
 from __future__ import annotations
 
 import base64
 import io
 import math
 import re
-from functools import lru_cache
 
-from PIL import Image, ImageColor, ImageDraw, ImageFilter
+from PIL import Image, ImageColor, ImageDraw
 
 ART = {"x": 78, "y": 130, "size": 420}
 LYRICS = {"x": 574, "text_x": 602, "width": 1294, "text_width": 1238,
@@ -183,135 +182,3 @@ def theme_ink(project):
     if project.get("hydrogenAppearance") == "light":
         return {"ink":"#101c23","muted":"#4b606a","idle":"#304853","sub":"#5a707a"}
     return {"ink":WHITE,"muted":"#c4ced5","idle":WHITE,"sub":"#c4ced5"}
-
-
-def make_base(project, duration, use_video, artwork, font):
-    image = background(project)
-    draw = ImageDraw.Draw(image)
-    palette = theme_ink(project)
-    ink, muted = palette["ink"],palette["muted"]
-    for x, y in [(48,92),(534,92),(48,1020),(534,1020)]:
-        draw.rectangle((x-8,y-8,x+7,y+7), fill=ink)
-    for x, y in [(574,92),(1868,92),(574,1020),(1868,1020)]:
-        draw.rectangle((x-8,y-8,x+8,y+8), outline=ink, width=1)
-    if use_video:
-        draw.rectangle((78,130,497,549), fill=(0,0,0,0))
-    else:
-        draw.rectangle((78,130,497,549), fill="#172631")
-        image.alpha_composite(artwork.resize((420,420), Image.Resampling.LANCZOS), (78,130))
-    for x,y,dx,dy in [(64,116,1,1),(512,116,-1,1),(64,564,1,-1),(512,564,-1,-1)]:
-        _corner(draw,x,y,dx,dy,color=ink)
-    _text(draw,project.get("artist") or "主播名称",48,26,32,font,310,ink,bold=True)
-    title = project.get("title") or "未命名歌曲"
-    header_font = font("sans_bold",16)
-    header_title = wrap_text(re.sub(r"\s+"," ",str(title)).strip() or "未命名歌曲",header_font.getlength,316,1)[0]
-    header_width = max(100,math.ceil(header_font.getlength(header_title))+44)
-    for x,y,dx,dy in [(398,30,1,1),(398,58,1,-1),(398+header_width,30,-1,1),(398+header_width,58,-1,-1)]:
-        _corner(draw,x,y,dx,dy,7,color=ink)
-    header_ink = Image.new("RGBA",(math.ceil(header_font.getlength(header_title))+8,40))
-    ImageDraw.Draw(header_ink).text((4,4),header_title,font=header_font,fill=ink,anchor="lt")
-    header_box = header_ink.getchannel("A").point(lambda alpha:255 if alpha >= 128 else 0).getbbox()
-    if header_box:
-        image.alpha_composite(header_ink,(math.floor(398+header_width/2-(header_box[0]+header_box[2])/2+.5),
-                                         math.floor(44-(header_box[1]+header_box[3])/2+.5)))
-    title_size = 32
-    while title_size > 22 and font("sans_bold",title_size).getlength(title) > 402:
-        title_size -= 1
-    draw.rectangle((78,588,82,622),fill=ink)
-    _text(draw,title,96,588,title_size,font,402,ink,bold=True)
-    metadata = " / ".join(str(value) for value in [project.get("artist") or "未填写主播",project.get("album")] if value)
-    _text(draw,metadata,78,642,14,font,420,muted)
-    draw.rectangle((78,724,497,740),outline=ink,width=1)
-    draw.line([(185,804),(150,825),(185,846)],fill=ink,width=2)
-    draw.line([(395,804),(430,825),(395,846)],fill=ink,width=2)
-    draw.rectangle((278,802,279,847),fill=ink)
-    draw.rectangle((307,802,308,847),fill=ink)
-    draw.rectangle((78,908,497,924),outline=ink,width=1)
-    draw.rectangle((79,909,496,923),fill=ink)
-    _text(draw,"VOLUME",78,930,15,font,color=ink,mono=True)
-    _text(draw,"100",464,930,15,font,color=ink,mono=True)
-    _text(draw,project.get("footer") or "CREATED LOCALLY",78,1041,13,font,650,muted,mono=True)
-    _text(draw,"1920 x 1080 / LYRIC VIDEO",1564,1041,13,font,300,muted,mono=True)
-    return image
-
-
-@lru_cache(maxsize=64)
-def _lyric_text_layer(main, translation, dark, blur, font, light=False):
-    """Cache small glyph layers; never blur the full video frame or the white bar."""
-    height = max(88, 24 + len(main) * 34 + (24 if translation else 0))
-    ink = Image.new("RGBA", (LYRICS["width"]+12, height+12))
-    draw = ImageDraw.Draw(ink)
-    for index, line in enumerate(main):
-        _text(draw,line,34,16+index*34,28,font,color="#111820" if dark else "#304853" if light else WHITE,bold=True)
-    if translation:
-        _text(draw,translation,34,18+len(main)*34,18,font,color="#17202a" if dark else "#5a707a" if light else "#c4ced5")
-    return ink.filter(ImageFilter.GaussianBlur(blur)) if blur else ink
-
-
-def _lyric_ink(row, dark, font, light=False):
-    ink = _lyric_text_layer(tuple(row["main"]),row["translation"],dark,row["blur"],font,light)
-    if row["scale"] != 1:
-        ink = ink.resize((round(ink.width*row["scale"]),round(ink.height*row["scale"])),Image.Resampling.LANCZOS)
-    if row["alpha"] < 1:
-        ink = ink.copy()
-        ink.putalpha(ink.getchannel("A").point(lambda a: round(a*row["alpha"])))
-    return ink
-
-
-def _composite_clipped(target, ink, left, top, clip):
-    box = (max(left,clip[0]),max(top,clip[1]),min(left+ink.width,clip[2]),min(top+ink.height,clip[3]))
-    if box[2] > box[0] and box[3] > box[1]:
-        target.alpha_composite(ink.crop((box[0]-left,box[1]-top,box[2]-left,box[3]-top)),(box[0],box[1]))
-
-
-@lru_cache(maxsize=48)
-def _card_shadow(width, height, depth):
-    shadow = Image.new("RGBA",(width+40,height+60))
-    ImageDraw.Draw(shadow).rectangle((20,20+round(10*depth),19+width,19+height+round(10*depth)),
-                                    fill=(0,0,0,round(115*depth)))
-    return shadow.filter(ImageFilter.GaussianBlur(8*depth))
-
-
-def _draw_card(layer,row,width,top):
-    height,depth = row["height"]-10,row["depth"]
-    shadow = _card_shadow(width,height,round(depth,3))
-    if row["alpha"] < 1:
-        shadow = shadow.copy()
-        shadow.putalpha(shadow.getchannel("A").point(lambda a:round(a*row["alpha"])))
-    _composite_clipped(layer,shadow,554,top-20,(574,116,1868,1000))
-    draw = ImageDraw.Draw(layer)
-    side = round(3*depth)
-    if side:
-        draw.rectangle((574,top+height,573+width,top+height+side-1),fill=(158,171,184,round(255*depth*row["alpha"])))
-    draw.rectangle((574,top,573+width,top+height-1),fill=(*ImageColor.getrgb(WHITE),round(255*row["alpha"])))
-    draw.line((574,top,573+width,top),fill=(255,255,255,round(255*depth*row["alpha"])),width=1)
-    draw.line((574,top+height-1,573+width,top+height-1),fill=(126,146,164,round(89*depth*row["alpha"])),width=1)
-
-
-def draw_frame(image, rows, project, seconds, duration, font, format_time):
-    draw = ImageDraw.Draw(image)
-    light = project.get("hydrogenAppearance") == "light"
-    palette = theme_ink(project)
-    progress = max(0, min(1, seconds / max(duration, .001)))
-    if progress:
-        draw.rectangle((79,725,79+max(1,round(418*progress))-1,739),fill=palette["ink"])
-    _text(draw,format_time(seconds),78,698,18,font,color=palette["ink"],mono=True)
-    total = format_time(duration)
-    _text(draw,total,498-font("time",18).getlength(total),698,18,font,color=palette["ink"],mono=True)
-    layer = Image.new("RGBA",image.size)
-    ld = ImageDraw.Draw(layer)
-    if not rows:
-        _text(ld,"导入歌词后，会在这里逐句显示",602,314,28,font,color=palette["muted"])
-    for row in lyric_layout(rows,seconds,project.get("lyricDisplay") == "scroll")["rows"]:
-        fill_width = round(LYRICS["width"] * row["fill"])
-        top = round(row["top"]-row["lift"])
-        if fill_width > 0:
-            _draw_card(layer,row,fill_width,top)
-        left = round(602-34*row["scale"])
-        ink_top = round(top+10-16*row["scale"])
-        _composite_clipped(layer,_lyric_ink(row,row["fill"] == 1,font,light),left,ink_top,(574,116,1868,1000))
-        if fill_width > 0 and row["fill"] < 1:
-            ink = _lyric_ink(row,True,font,light)
-            _composite_clipped(layer,ink,left,ink_top,(574,max(116,top),574+fill_width,min(1000,top+row["height"]-10)))
-    image.alpha_composite(layer.crop((574,116,1868,1000)),(574,116))
-    return image

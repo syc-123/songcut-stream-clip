@@ -1,4 +1,4 @@
-"""Sample a background and choose a stable contrast for flow-player lyrics."""
+"""Sample a dynamic background video and choose light or dark text per layout group."""
 import math
 import subprocess
 
@@ -27,7 +27,7 @@ def timeline(samples, rate=RATE):
     return result
 
 def sample_rectangle(project, group='lyrics'):
-    from layout_render import normalize_layout, SCHEMA
+    from .layers import normalize_layout, SCHEMA
     theme = 'vinyl-player' if project.get('theme') == 'vinyl-player' else 'flow-player'
     spec = SCHEMA[theme][group]
     transform = normalize_layout(project)[group]

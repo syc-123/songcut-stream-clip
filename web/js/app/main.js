@@ -1,0 +1,38 @@
+// Entry point: load the draft, wire every panel, draw, and start the playback loop.
+
+import { canvas, el } from "./dom.js";
+import { state } from "./state.js";
+import { loadDraft, draftReadable, saveDraft } from "./draft.js";
+import { drawPreview } from "./render.js";
+import { status, refreshAll } from "./ui.js";
+import { animationLoop } from "./transport.js";
+import { renderLyricEditor, bindLyricsEditor } from "./lyrics-editor.js";
+import { bindExport } from "./export.js";
+import { bindPanels } from "./bindings.js";
+import { flowBackground, vinylBackground } from "./backgrounds.js";
+
+const layout = window.SongcutLayout;
+layout.setSchema(await (await fetch("layout-schema.json", { cache: "no-cache" })).json());
+
+state.project = await loadDraft();
+state.layoutUi = layout.attach({
+  canvas,
+  getProject: () => state.project,
+  onChange: () => { drawPreview(); saveDraft(); },
+  isLocked: () => !!state.exportState
+});
+
+flowBackground.bind();
+vinylBackground.bind();
+bindPanels();
+bindLyricsEditor();
+bindExport();
+
+refreshAll();
+renderLyricEditor();
+drawPreview();
+if (!draftReadable()) {
+  el["save-state"].textContent = "草稿读取失败，请保存 JSON";
+  status("本机草稿读取失败，已暂停自动保存以保护原有数据。请保存当前 JSON，并检查浏览器存储权限后重新打开。", true);
+}
+requestAnimationFrame(animationLoop);

@@ -1,0 +1,324 @@
+"""The one video export: still Pillow layers + ASS animation composed by FFmpeg.
+
+Python paints each still theme element once (layers.py) and writes the lyric and
+progress animation as ASS (ass.py). FFmpeg then stacks background, video or
+rotating cover, layers and ASS in layout order. No video frame passes through Python.
+
+Used for every project: audio + cover or video source, default or custom layout,
+with or without a dynamic background (flow-player / vinyl-player).
+"""
+from __future__ import annotations
+
+import subprocess
+import time
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+from . import hydrogen
+from .ass import write_ass
+from .common import theme_of, vinyl_seconds_per_turn
+from .contrast import background_blur, sample_background_groups
+from .layers import SCHEMA, LayoutRenderer, normalize_layout, transform_layer
+
+WIDTH, HEIGHT = 1920, 1080
+VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
+STILL_FPS = 30   # audio + cover: only ASS and the rotating record move
+
+# Where the animated cover sits for each theme: (x, y, size), radius (-1 = circle).
+COVER_BOXES = {
+    "flow-player": ((94, 126, 560), 12),
+    "hydrogen-player": ((78, 130, 420), 0),
+    "center-record": ((800, 250, 320), -1),
+    "vinyl-player": ((400, 360, 300), -1),
+}
+
+
+def export_fps(job: dict) -> int:
+    return VIDEO_FPS if job["use_video"] else STILL_FPS
+
+
+def _progress_rail(theme: str, project: dict) -> Image.Image:
+    """The static track under the ASS progress bar."""
+    image = Image.new("RGBA", (WIDTH, HEIGHT))
+    draw = ImageDraw.Draw(image)
+    if theme == "flow-player":
+        draw.rectangle((96, 820, 654, 823), fill=(255, 255, 255, 95))
+        draw.rectangle((96, 950, 654, 954), fill=(255, 255, 255, 120))
+    elif theme == "vinyl-player":
+        draw.rectangle((110, 946, 1810, 949), fill=(244, 249, 255, 102))
+    elif theme == "hydrogen-player":
+        draw.rectangle((78, 724, 497, 740), outline=hydrogen.theme_ink(project)["ink"], width=1)
+    return image
+
+
+def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
+    path = Path(job["path"])
+    project = job["project"]
+    theme = theme_of(project)
+    renderer = LayoutRenderer(project, job["duration"], job["use_video"])
+    layout = renderer.layout
+    bounds = SCHEMA[theme]
+    renderer.background.save(path / "layout-background.png")
+    write_ass(project, job["duration"], path / "layout-lyrics.ass", only="lyrics", contrast=contrast)
+    write_ass(project, job["duration"], path / "layout-progress.ass", only="progress")
+
+    dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ("vinyl-player", "center-record")))
+    box = None
+    if dynamic_cover:
+        box, radius = COVER_BOXES[theme]
+        size = box[2]
+        mask = Image.new("L", (size, size))
+        draw = ImageDraw.Draw(mask)
+        if radius < 0:
+            draw.ellipse((0, 0, size - 1, size - 1), fill=255)
+        elif radius:
+            draw.rounded_rectangle((0, 0, size - 1, size - 1), radius=radius, fill=255)
+        else:
+            draw.rectangle((0, 0, size - 1, size - 1), fill=255)
+        mask.save(path / "layout-cover-mask.png")
+        if not job["use_video"]:
+            backing = Image.new("RGBA", (size, size), "#172631")
+            backing.alpha_composite(renderer.artwork.resize((size, size), Image.Resampling.LANCZOS))
+            backing.convert("RGB").save(path / "layout-cover-source.png")
+
+    layers = {}
+    for key, transform in layout.items():
+        if not transform["visible"] or key == "lyrics":
+            continue
+        if key == "progress":
+            image = _progress_rail(theme, project)
+        else:
+            image = renderer.painters[key](0)
+            if key == "cover" and dynamic_cover:
+                x, y, size = box
+                mask = Image.open(path / "layout-cover-mask.png").convert("L")
+                image.paste((0, 0, 0, 0), (x, y, x + size, y + size), mask)
+                if theme == "vinyl-player":
+                    ImageDraw.Draw(image).ellipse((399, 359, 701, 661), outline=(241, 230, 208, 188), width=5)
+        name = f"layout-layer-{key}.png"
+        transform_layer(image, bounds[key], transform).save(path / name)
+        layers[key] = name
+
+    adaptive_groups = job.get("adaptive_groups", {})
+    for group, values in adaptive_groups.items():
+        (path / f"layout-contrast-{group}.raw").write_bytes(
+            b"".join(bytes([round(max(0, min(1, v)) * 255)]) * 4 for v in values))
+
+    # Pre-combine consecutive still layers once, keeping their order. The animated
+    # cover, the ASS overlays and contrast-adaptive groups stay at their own depth.
+    batches, pending = {}, []
+
+    def flush():
+        if not pending:
+            return
+        if len(pending) == 1:
+            batches[pending[0]] = layers[pending[0]]
+        else:
+            combined = Image.new("RGBA", (WIDTH, HEIGHT))
+            for item in pending:
+                with Image.open(path / layers[item]) as layer:
+                    combined.alpha_composite(layer.convert("RGBA"))
+            name = f"layout-batch-{len(batches)}.png"
+            combined.save(path / name)
+            batches[pending[-1]] = name
+        pending.clear()
+
+    for key, transform in layout.items():
+        if not transform["visible"]:
+            continue
+        if (key == "cover" and dynamic_cover) or key in adaptive_groups or key in ("lyrics", "progress"):
+            flush()
+        if key in layers:
+            pending.append(key)
+        if key == "progress" or key in adaptive_groups:
+            flush()
+    flush()
+    return {"layout": layout, "bounds": bounds, "layers": batches, "cover_box": box,
+            "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups)}
+
+
+def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
+    path = Path(job["path"])
+    project = job["project"]
+    theme = theme_of(project)
+    duration = job["duration"]
+    loop = ["-loop", "1", "-framerate", str(fps), "-t", f"{duration:.6f}", "-threads", "1", "-i"]
+    cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1",
+           *loop, str(path / "layout-background.png"), "-threads", "1", "-i", str(job["source"])]
+    index = 2
+    inputs = {}
+    if job.get("background"):
+        inputs["background_video"] = index; index += 1
+        cmd += ["-stream_loop", "-1", "-t", f"{duration:.6f}", "-threads", "1", "-i", str(job["background"])]
+    for group in assets["adaptive_groups"]:
+        inputs["contrast_" + group] = index; index += 1
+        cmd += ["-f", "rawvideo", "-pixel_format", "gray", "-video_size", "2x2", "-framerate", "5",
+                "-i", str(path / f"layout-contrast-{group}.raw")]
+    for key, name in assets["layers"].items():
+        inputs[key] = index; index += 1
+        cmd += [*loop, str(path / name)]
+    if assets["dynamic_cover"]:
+        inputs["mask"] = index; index += 1
+        cmd += [*loop, str(path / "layout-cover-mask.png")]
+        if not job["use_video"]:
+            inputs["cover_source"] = index; index += 1
+            cmd += [*loop, str(path / "layout-cover-source.png")]
+
+    graph = []
+    if theme in ("flow-player", "vinyl-player") and job.get("background"):
+        radius = background_blur(project)
+        blur_filter = f",gblur=sigma={radius:g}" if radius else ""
+        graph.append(f"[{inputs['background_video']}:v]fps={fps},scale=1920:1080:force_original_aspect_ratio=increase,"
+                     f"crop=1920:1080,setsar=1{blur_filter},format=rgba[base0]")
+        if assets["dynamic_cover"] and job["use_video"]:
+            graph.append("[1:v]null[cover_src]")
+    elif theme == "flow-player" and job["use_video"]:
+        graph.append("[1:v]split=2[ambient_src][cover_src]" if assets["dynamic_cover"] else "[1:v]null[ambient_src]")
+        graph.append(f"[ambient_src]tpad=stop_mode=clone:stop_duration={duration:.6f},fps={fps},"
+                     "scale=480:270:force_original_aspect_ratio=increase:flags=bilinear,crop=480:270,"
+                     "boxblur=6:2,scale=1920:1080:flags=bilinear,eq=saturation=0.75[ambient]")
+        graph.append("[ambient][0:v]overlay=0:0:format=auto[base0]")
+    else:
+        graph.append("[0:v]format=rgba[base0]")
+        if assets["dynamic_cover"] and job["use_video"]:
+            graph.append("[1:v]null[cover_src]")
+
+    for group in assets["adaptive_groups"]:
+        count = 2 if group == "progress" and group in assets["layers"] else 1
+        graph.append(f"[{inputs['contrast_' + group]}:v]scale=1920:1080:flags=neighbor,format=gray,split={count}"
+                     + "".join(f"[contrast_{group}_{i}]" for i in range(count)))
+    contrast_count = {group: 0 for group in assets["adaptive_groups"]}
+
+    def adapt(layer: str, group: str) -> str:
+        """Blend a light layer with its inverted copy following the sampled brightness."""
+        if group not in contrast_count:
+            return layer
+        number = contrast_count[group]; contrast_count[group] += 1
+        base = f"contrast_layer_{group}_{number}"
+        graph.append(f"[{layer}]format=gbrap,split=2[{base}_light][{base}_tmp]")
+        graph.append(f"[{base}_tmp]lutrgb=r=negval:g=negval:b=negval[{base}_dark]")
+        graph.append(f"[{base}_light][{base}_dark][contrast_{group}_{number}]maskedmerge,format=rgba[{base}_out]")
+        return base + "_out"
+
+    state = {"current": "base0", "counter": 0}
+
+    def overlay(layer: str, x: int = 0, y: int = 0) -> None:
+        state["counter"] += 1
+        out = f"base{state['counter']}"
+        graph.append(f"[{state['current']}][{layer}]overlay={x}:{y}:format=auto:eof_action=repeat[{out}]")
+        state["current"] = out
+
+    def add_ass(key: str) -> None:
+        transform = assets["layout"][key]
+        box = assets["bounds"][key]
+        scale = transform["scale"]
+        width = max(2, round(WIDTH * scale))
+        height = max(2, round(HEIGHT * scale))
+        x = round(box["x"] + transform["x"] - box["x"] * scale)
+        y = round(box["y"] + transform["y"] - box["y"] * scale)
+        graph.append(f"color=c=black@0:s=1920x1080:r={fps}:d={duration:.6f},format=rgba,"
+                     f"ass=layout-{key}.ass:alpha=1,scale={width}:{height}:flags=bilinear[ass_{key}]")
+        overlay(adapt("ass_" + key, key), x, y)
+
+    for key, transform in assets["layout"].items():
+        if not transform["visible"]:
+            continue
+        if key == "cover" and assets["dynamic_cover"]:
+            x, y, size = assets["cover_box"]
+            bounds = assets["bounds"]["cover"]
+            if job["use_video"]:
+                pos = job["placement"]
+                w = max(643, round(pos["dw"])); h = max(643, round(pos["dh"]))
+                cx = min(w - 643, max(0, round(-pos["dx"]))); cy = min(h - 643, max(0, round(-pos["dy"])))
+                graph.append(f"[cover_src]tpad=stop_mode=clone:stop_duration={duration:.6f},fps={fps},"
+                             f"scale={w}:{h}:flags=lanczos,setsar=1,crop=643:643:{cx}:{cy},"
+                             f"scale={size}:{size}:flags=lanczos,format=rgb24[cover_pixels]")
+            else:
+                graph.append(f"[{inputs['cover_source']}:v]format=rgb24[cover_pixels]")
+            src = "cover_pixels"
+            if theme in ("vinyl-player", "center-record"):
+                period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
+                graph.append(f"[{src}]rotate=2*PI*t/{period:g}:ow={size}:oh={size}:fillcolor=black[cover_rotated]")
+                src = "cover_rotated"
+            graph.append(f"[{inputs['mask']}:v]format=gray[cover_mask]")
+            scaled = max(2, round(size * transform["scale"]))
+            graph.append(f"[{src}][cover_mask]alphamerge,format=rgba,scale={scaled}:{scaled}:flags=lanczos[cover_video]")
+            px = round(bounds["x"] + transform["x"] + (x - bounds["x"]) * transform["scale"])
+            py = round(bounds["y"] + transform["y"] + (y - bounds["y"]) * transform["scale"])
+            overlay("cover_video", px, py)
+        if key in inputs:
+            overlay(adapt(f"{inputs[key]}:v", key))
+        if key in ("lyrics", "progress"):
+            add_ass(key)
+    graph.append(f"[{state['current']}]format=yuv420p[v]")
+    cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "1:a:0?",
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(fps),
+            "-c:a", "aac", "-b:a", "192k", "-t", f"{duration:.6f}", "-movflags", "+faststart",
+            "-progress", "pipe:1", "-nostats", str(path / "output.mp4")]
+    return cmd
+
+
+def render_job(job: dict, ffmpeg: str, attach_process, clean_job_files) -> None:
+    """Run one export job to completion, updating job['state'] / job['progress']."""
+    process = None
+    tail: list[str] = []
+    try:
+        if job["state"] == "cancelled":
+            return
+        contrast = None
+        if job.get("background") and theme_of(job["project"]) in ("flow-player", "vinyl-player"):
+            layout = normalize_layout(job["project"])
+            groups = ["lyrics"] + [g for g in ("info", "progress", "controls", "footer") if layout[g]["visible"]]
+            samples = sample_background_groups(ffmpeg, job["background"], job["duration"], job["project"], groups)
+            contrast = samples.pop("lyrics")
+            job["adaptive_groups"] = samples
+        assets = build_assets(job, contrast)
+        with job["lock"]:
+            if job["state"] == "cancelled":
+                return
+            job["state"] = "rendering"
+            job["progress"] = .03
+        command = build_command(job, ffmpeg, export_fps(job), assets)
+        process = subprocess.Popen(command, cwd=job["path"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, encoding="utf-8", errors="replace",
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        attach_process(job, process)
+        for raw in process.stdout:
+            line = raw.strip()
+            tail = (tail + [line])[-10:]
+            if line.startswith("out_time_us="):
+                try:
+                    job["progress"] = .03 + .97 * min(1, int(line.split("=", 1)[1]) / 1_000_000 / job["duration"])
+                except ValueError:
+                    pass
+        if process.wait() or not (Path(job["path"]) / "output.mp4").is_file():
+            raise ValueError("FFmpeg 合成失败：" + " ".join(tail[-5:])[-900:])
+        with job["lock"]:
+            if job["state"] == "cancelled":
+                return
+            job["state"] = "done"
+            job["progress"] = 1
+            job["terminal_at"] = time.monotonic()
+        clean_job_files(job, keep_output=True)
+    except Exception as exc:  # reported to the page through job['error']
+        with job["lock"]:
+            if job["state"] != "cancelled":
+                job["state"] = "error"
+                job["terminal_at"] = time.monotonic()
+                job["error"] = "视频合成失败：" + str(exc)[-900:]
+    finally:
+        if process and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+        if process and process.stdout:
+            process.stdout.close()
+        with job["lock"]:
+            job["process"] = None
+            done = job["state"] == "done"
+        if not done:
+            clean_job_files(job)

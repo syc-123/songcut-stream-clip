@@ -1,0 +1,203 @@
+"""Shared helpers for the export pipeline: fonts, time parsing, palettes, artwork."""
+
+from __future__ import annotations
+
+import base64
+import io
+import math
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+from . import hydrogen
+
+WIDTH, HEIGHT = 1920, 1080
+THEMES = ("flow-player", "vinyl-player", "hydrogen-player", "center-record")
+DEFAULT_THEME = "flow-player"
+LEGACY_THEMES = ("paper", "rainy-night")
+
+# Windows ships these fonts. SONGCUT_FONT_DIR lets tests and development
+# machines point at another folder; the fallbacks keep Linux CI usable.
+FONT_FILES = {
+    "sans": ("msyh.ttc", "NotoSansCJK-Regular.ttc"),
+    "sans_bold": ("msyhbd.ttc", "NotoSansCJK-Bold.ttc"),
+    "serif": ("NotoSerifSC-VF.ttf", "NotoSerifCJK-Bold.ttc"),
+    "english": ("georgiab.ttf", "DejaVuSerif-Bold.ttf"),
+    "time": ("consolab.ttf", "DejaVuSansMono-Bold.ttf"),
+}
+FONT_DIRS = [
+    Path(os.environ["SONGCUT_FONT_DIR"]) if os.environ.get("SONGCUT_FONT_DIR") else None,
+    Path(r"C:\Windows\Fonts"),
+    Path("/usr/share/fonts/opentype/noto"),
+    Path("/usr/share/fonts/truetype/dejavu"),
+]
+
+PALETTES = {
+    "center-record": hydrogen.PALETTE,
+    "hydrogen-player": hydrogen.PALETTE,
+    "vinyl-player": {
+        "background": "#102553", "cover_start": (30, 55, 101), "cover_middle": (156, 85, 75),
+        "cover_end": (228, 196, 156), "cover_ring": (255, 244, 224, 165),
+        "cover_text": "#fff7e9", "title": "#fffaf4", "artist": "#d7e2f4",
+        "album": "#c7d7f2", "muted": "#c7d5ed", "empty": "#d7e4f2",
+        "progress": "#f2d99f", "active_text": "#fffaf4", "idle_text": "#c9d5e7",
+        "active_translation": "#f0e3cf", "idle_translation": "#b9cbe1",
+    },
+    "flow-player": {
+        "background": "#493b46", "title": "#fff8f4", "artist": "#e0d2d1", "album": "#e7d9d4",
+        "progress": "#fff8f3", "muted": "#e0d3d4", "empty": "#e1d6d6",
+        "active_text": "#fffaf7", "idle_text": "#c8b9bd", "active_translation": "#ded1d3",
+        "idle_translation": "#a99ba1", "cover_start": (85, 58, 80), "cover_middle": (152, 103, 125),
+        "cover_end": (208, 161, 155), "cover_ring": (255, 245, 238, 128), "cover_text": "#fff6f0",
+        "cover_border": "#e8d4d8",
+    },
+}
+
+
+def theme_of(project: dict) -> str:
+    """Return a supported theme; projects from removed themes open as flow-player."""
+    theme = project.get("theme")
+    return theme if theme in THEMES else DEFAULT_THEME
+
+
+def _font_path(name: str) -> Path | None:
+    for folder in filter(None, FONT_DIRS):
+        for filename in FONT_FILES[name]:
+            path = folder / filename
+            if path.is_file():
+                return path
+    return None
+
+
+@lru_cache(maxsize=32)
+def font(name: str, size: int) -> ImageFont.FreeTypeFont:
+    path = _font_path(name)
+    if path is None:
+        return ImageFont.load_default(size)
+    chosen = ImageFont.truetype(str(path), size)
+    if path.name == "NotoSerifSC-VF.ttf":
+        chosen.set_variation_by_axes([700])
+    return chosen
+
+
+def parse_time(value) -> float:
+    if isinstance(value, (int, float)):
+        return max(0, float(value))
+    try:
+        parts = [float(part) for part in str(value or "0").split(":")]
+        if len(parts) == 3:
+            return max(0, parts[0] * 3600 + parts[1] * 60 + parts[2])
+        if len(parts) == 2:
+            return max(0, parts[0] * 60 + parts[1])
+        return max(0, parts[0])
+    except (ValueError, IndexError):
+        return 0
+
+
+def format_time(seconds: float) -> str:
+    safe = max(0, math.floor(seconds))
+    hours, remainder = divmod(safe, 3600)
+    minutes, second = divmod(remainder, 60)
+    return (f"{hours:02d}:" if hours else "") + f"{minutes:02d}:{second:02d}"
+
+
+def vinyl_seconds_per_turn(value) -> float:
+    try:
+        seconds = float(value)
+    except (TypeError, ValueError):
+        return 40.0
+    return min(80.0, max(5.0, seconds)) if math.isfinite(seconds) and seconds > 0 else 40.0
+
+
+def fit_text(text: str, chosen_font: ImageFont.FreeTypeFont, width: int) -> str:
+    text = str(text or "")
+    if chosen_font.getlength(text) <= width:
+        return text
+    while text and chosen_font.getlength(text + "…") > width:
+        text = text[:-1]
+    return text + "…"
+
+
+def label(draw: ImageDraw.ImageDraw, xy: tuple[int, int], value: str, chosen_font, color, width=None, anchor="ls") -> None:
+    text = fit_text(value, chosen_font, width) if width else str(value)
+    draw.text(xy, text, font=chosen_font, fill=color, anchor=anchor)
+
+
+def cover_image(data_uri: str, transform: dict | None = None) -> Image.Image | None:
+    """Decode the project cover and apply the same crop as the browser preview."""
+    if not data_uri or "," not in data_uri:
+        return None
+    try:
+        data = base64.b64decode(data_uri.split(",", 1)[1], validate=True)
+        with Image.open(io.BytesIO(data)) as source:
+            artwork = source.convert("RGBA")
+            if not transform:
+                return ImageOps.fit(artwork, (643, 643), Image.Resampling.LANCZOS)
+            width, height = artwork.size
+
+            def finite_value(key: str, default: float) -> float:
+                try:
+                    value = float(transform.get(key, default))
+                    return value if math.isfinite(value) else default
+                except (TypeError, ValueError):
+                    return default
+
+            scale = min(3.0, max(1.0, finite_value("scale", 1.0)))
+            base = max(643 / width, 643 / height)
+            crop = 643 / (base * scale)
+            max_x = (width / crop - 1) / 2
+            max_y = (height / crop - 1) / 2
+            x = min(max_x, max(-max_x, finite_value("x", 0.0)))
+            y = min(max_y, max(-max_y, finite_value("y", 0.0)))
+            left = width / 2 - crop * (0.5 + x)
+            top = height / 2 - crop * (0.5 + y)
+            return artwork.crop((left, top, left + crop, top + crop)).resize((643, 643), Image.Resampling.LANCZOS)
+    except (ValueError, OSError):
+        return None
+
+
+def placeholder_art(theme: str = DEFAULT_THEME) -> Image.Image:
+    colors = PALETTES.get(theme, PALETTES[DEFAULT_THEME])
+    top, middle, bottom = colors["cover_start"], colors["cover_middle"], colors["cover_end"]
+    art = Image.new("RGBA", (643, 643))
+    draw = ImageDraw.Draw(art)
+    for y in range(643):
+        t = y / 642
+        if t < 0.55:
+            left, right, fraction = top, middle, t / 0.55
+        else:
+            left, right, fraction = middle, bottom, (t - 0.55) / 0.45
+        color = tuple(round(a + (b - a) * fraction) for a, b in zip(left, right)) + (255,)
+        draw.line((0, y, 642, y), fill=color)
+    for index in range(4):
+        radius = round(643 * (0.16 + index * 0.14))
+        cx, cy = round(643 * 0.5), round(643 * 0.55)
+        draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), outline=colors["cover_ring"], width=6)
+    if theme != "vinyl-player":
+        label(draw, (321, 335), "COVER ART", font("english", 32), colors["cover_text"], anchor="ms")
+    return art
+
+
+def scroll_center_index(lyrics: list[dict], seconds: float) -> float:
+    """Fractional row index used by the 0.3 s eased scroll (mirrors the preview)."""
+    if not lyrics:
+        return 0.0
+    times = [parse_time(line.get("time", 0)) for line in lyrics]
+    if seconds <= times[0]:
+        return 0.0
+    target = 0
+    for index in range(1, len(times)):
+        if times[index] <= seconds:
+            target = index
+        else:
+            break
+    if target == 0:
+        return 0.0
+    transition_start = times[target]
+    if transition_start <= times[target - 1]:
+        return float(target)
+    progress = max(0.0, min(1.0, (seconds - transition_start) / 0.3))
+    eased = 1 - (1 - progress) ** 3
+    return target - 1 + eased
