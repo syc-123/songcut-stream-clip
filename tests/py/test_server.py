@@ -103,7 +103,9 @@ class HttpTests(unittest.TestCase):
             self.assertIn(b"js/app/main.js", page)
             status, data = running.request("GET", "/api/status")
             self.assertEqual(status, 200)
-            self.assertEqual(set(json.loads(data)), {"available", "ass"})
+            status_value = json.loads(data)
+            self.assertEqual(status_value["app"], server.APP_ID)
+            self.assertEqual(set(status_value), {"app", "version", "available", "ass"})
             self.assertEqual(running.request("GET", "/api/nothing")[0], 404)
 
     def test_rejects_other_origins(self):

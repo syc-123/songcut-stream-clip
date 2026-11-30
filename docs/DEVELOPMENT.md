@@ -3,7 +3,7 @@
 ## 目录结构
 
 ```
-启动制作台.bat / 关闭制作台.bat   启动、关闭本机服务（python -m studio / python -m studio.close）
+启动制作台.bat / 关闭制作台.bat   启动、关闭本机服务（python -m studio.launch / python -m studio.close）
 web/                            浏览器页面（由本机服务直接提供，没有构建步骤）
   index.html, styles.css
   layout-schema.json            各主题可排版元素的原始位置（前后端共用）
@@ -40,7 +40,8 @@ docs/history/                   早期各功能的设计记录（描述的是当
 
 | 模块 | 职责 |
 |---|---|
-| `server.py` | HTTP 服务（只监听 127.0.0.1）、导出任务的生命周期 |
+| `launch.py` | 启动器：先检查端口上是新版、旧版还是其他程序，必要时关闭旧版，确认服务可用后再打开浏览器 |
+| `server.py` | HTTP 服务（只监听 127.0.0.1）、导出任务的生命周期；`/api/status` 带 `app` / `version` 标识 |
 | `export.py` | **唯一的导出管线**：静态图层 + ASS 动画交给 FFmpeg 合成 |
 | `layers.py` | 用 Pillow 把每个主题元素画成透明图层，按自由排版移动 / 缩放 |
 | `ass.py` | 把歌词和进度动画写成 ASS 字幕，由 libass 在 FFmpeg 里逐帧渲染 |

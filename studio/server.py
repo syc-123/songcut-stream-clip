@@ -38,6 +38,9 @@ from .export import render_job
 ROOT = Path(__file__).resolve().parent.parent
 WEB_ROOT = ROOT / "web"
 DEFAULT_PORT = 8765
+# Returned by /api/status so the launcher can tell this tool from older versions.
+APP_ID = "songcut-stream-clip"
+APP_VERSION = 2
 MAX_DURATION = 3600
 JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
@@ -278,7 +281,8 @@ class Handler(SimpleHTTPRequestHandler):
         parts = urlparse(self.path).path.strip("/").split("/")
         if parts == ["api", "status"]:
             ffmpeg = find_ffmpeg()
-            return self._send_json(200, {"available": bool(ffmpeg), "ass": bool(ffmpeg and ffmpeg_supports_ass(ffmpeg))})
+            return self._send_json(200, {"app": APP_ID, "version": APP_VERSION, "available": bool(ffmpeg),
+                                         "ass": bool(ffmpeg and ffmpeg_supports_ass(ffmpeg))})
         if len(parts) == 4 and parts[:2] == ["api", "exports"]:
             try:
                 job = self._job(parts[2])
@@ -450,7 +454,10 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 class SingleInstanceServer(ThreadingHTTPServer):
-    allow_reuse_address = False
+    # Only one studio may listen on the port. On Windows SO_REUSEADDR would let a second
+    # server bind the same port, so it stays off there; on POSIX it only skips TIME_WAIT
+    # (needed to restart right after the launcher closes an older studio).
+    allow_reuse_address = sys.platform != "win32"
 
 
 def main(argv: list[str] | None = None) -> None:

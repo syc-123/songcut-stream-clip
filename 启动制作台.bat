@@ -7,6 +7,10 @@ where python >nul 2>nul || (
   exit /b 1
 )
 python -c "import PIL" 2>nul || python -m pip install -r requirements.txt
-powershell -NoProfile -Command "Start-Process -FilePath 'python' -ArgumentList '-B','-m','studio' -WorkingDirectory '%~dp0' -WindowStyle Hidden"
+rem Checks port 8765 first: reuses this version, offers to close an older one.
+python -B -m studio.launch
+if errorlevel 1 (
+  pause
+  exit /b 1
+)
 timeout /t 2 >nul
-start "" "http://localhost:8765/"
