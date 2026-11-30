@@ -4,6 +4,7 @@ Each theme element (cover, info, controls ...) is painted once as a transparent
 1920x1080 layer, moved/scaled by the user's free layout, and handed to FFmpeg.
 Lyrics and progress are animated with ASS (see ass.py), so they are not painted here.
 """
+from functools import lru_cache
 from pathlib import Path
 import base64, io, json, math, re
 from PIL import Image, ImageDraw, ImageColor, ImageOps, ImageFilter, ImageEnhance
@@ -58,6 +59,37 @@ def transform_layer(layer, bounds, transform):
     # Pillow alpha_composite clips negative and off-frame destination coordinates.
     result.alpha_composite(ink,(x,y))
     return result
+
+@lru_cache(maxsize=1)
+def _vinyl_disc():
+    """494 px record face: diagonal sheen gradient plus grooves (vinyl-theme.js drawRecord)."""
+    size, r = 494, 247
+    stops = [(0, (11, 13, 18)), (.25, (28, 38, 56)), (.48, (8, 10, 16)), (.72, (38, 58, 98)), (1, (9, 11, 16))]
+    x0, y0, dx, dy = r - 210, r - 230, 425, 460
+    length = dx * dx + dy * dy
+    disc = Image.new('RGBA', (size, size))
+    pixels = disc.load()
+    for y in range(size):
+        for x in range(size):
+            t = max(0, min(1, ((x - x0) * dx + (y - y0) * dy) / length))
+            for (a, ca), (b, cb) in zip(stops, stops[1:]):
+                if t <= b:
+                    f = (t - a) / (b - a)
+                    pixels[x, y] = tuple(round(u + (v - u) * f) for u, v in zip(ca, cb)) + (255,)
+                    break
+    mask = Image.new('L', (size, size))
+    ImageDraw.Draw(mask).ellipse((0, 0, size - 1, size - 1), fill=255)
+    disc.putalpha(mask)
+    grooves = Image.new('RGBA', (size, size))
+    draw = ImageDraw.Draw(grooves)
+    for ring in range(47):
+        radius = 166 + ring * 1.62
+        strength = 1.4 if ring % 5 == 0 else .6
+        color = (180, 196, 223, round(255 * .10 * strength)) if ring % 4 == 0 else (0, 0, 0, round(255 * .19 * strength))
+        draw.ellipse((r - radius, r - radius, r + radius, r + radius), outline=color, width=1)
+    disc.alpha_composite(grooves)
+    return disc
+
 
 class LayoutRenderer:
     """Paints the still layers of one project. painters[key](seconds) -> RGBA image."""
@@ -201,7 +233,9 @@ class LayoutRenderer:
         draw.rectangle((176, 850, 180, 872), fill=(255, 255, 255, 225))
         draw.polygon(((214, 849), (192, 860), (214, 871)), fill=(255, 255, 255, 225))
         draw.ellipse((331, 831, 389, 889), fill=(255, 248, 244, 245))
-        draw.polygon(((354, 847), (354, 873), (373, 860)), fill="#403541")
+        # A video plays while it is exported, so show the pause symbol (as the preview does when playing).
+        draw.rectangle((352, 849, 357, 870), fill="#403541")
+        draw.rectangle((363, 849, 368, 870), fill="#403541")
         draw.polygon(((508, 849), (530, 860), (508, 871)), fill=(255, 255, 255, 235))
         draw.rectangle((542, 850, 546, 872), fill=(255, 255, 255, 235))
         return image
@@ -213,34 +247,39 @@ class LayoutRenderer:
         return image
 
     def _paint_vinyl_cover(self, seconds=0):
+        """Record body; mirrors drawRecord() in web/js/lib/vinyl-theme.js at angle 0.
+
+        Only the label art rotates in the export (FFmpeg rotate); the preview also turns
+        the record sheen, which is too subtle to be worth a full-disc rotating layer.
+        """
         image=Image.new('RGBA',(WIDTH,HEIGHT))
+        cx,cy=550,510
+        shadow=Image.new('RGBA',(WIDTH,HEIGHT))
+        ImageDraw.Draw(shadow).ellipse((cx-256,cy+18-256,cx+256,cy+18+256),fill=(0,0,0,122))
+        image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(21)))
         draw=ImageDraw.Draw(image)
-        disc = Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, 0))
-        d = ImageDraw.Draw(disc)
-        d.ellipse((294, 254, 806, 766), fill=(3, 8, 19, 84))
-        d.ellipse((303, 263, 797, 757), fill="#111724")
-        d.ellipse((310, 270, 790, 750), fill="#10141d")
-        for index in range(47):
-            radius = round(166 + index * 1.62)
-            d.ellipse((550-radius, 510-radius, 550+radius, 510+radius),
-                      outline=(167, 191, 226, 26 if index % 4 == 0 else 12), width=1)
-        image.alpha_composite(disc)
+        draw.ellipse((cx-256,cy-256,cx+256,cy+256),fill='#0d111a')
+        image.alpha_composite(_vinyl_disc(),(cx-247,cy-247))
         art=self.artwork.resize((300,300),Image.Resampling.LANCZOS)
         period=vinyl_seconds_per_turn(self.project.get('vinylSecondsPerTurn'))
         art=art.rotate(-360*((max(0,seconds)%period)/period),resample=Image.Resampling.BICUBIC)
         mask=Image.new('L',(300,300));ImageDraw.Draw(mask).ellipse((0,0,299,299),fill=255)
         image.paste(art,(400,360),mask)
-        draw = ImageDraw.Draw(image)
-        draw.ellipse((399, 359, 701, 661), outline=(241, 230, 208, 188), width=5)
+        ImageDraw.Draw(image).ellipse((399,359,701,661),outline=(241,230,208,184),width=5)
         return image
 
     def _paint_vinyl_arm(self, seconds=0):
         image=Image.new('RGBA',(WIDTH,HEIGHT))
+        points=((448,185),(610,300),(735,327))
+        shadow=Image.new('RGBA',(WIDTH,HEIGHT));sd=ImageDraw.Draw(shadow)
+        sd.line([(x,y+4) for x,y in points],fill=(0,0,0,140),width=17,joint='curve')
+        image.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4)))
         draw=ImageDraw.Draw(image)
-        draw.line(((448, 185), (610, 300), (735, 327)), fill="#e7e9ed", width=17, joint="curve")
-        draw.ellipse((430, 167, 466, 203), fill="#dce1e9")
-        draw.ellipse((440, 177, 456, 193), fill="#1c2536")
-        draw.rectangle((728, 314, 768, 341), fill="#f6f7f8")
+        draw.line(points,fill="#e7e9ed",width=17,joint="curve")
+        x,y=points[-1];draw.ellipse((x-8,y-8,x+8,y+8),fill="#e7e9ed")   # round line cap
+        draw.ellipse((430,167,466,203),fill="#dce1e9")
+        draw.ellipse((440,177,456,193),fill="#1c2536")
+        draw.rectangle((728,314,767,340),fill="#f6f7f8")
         return image
 
     def _paint_vinyl_info(self, seconds=0):
@@ -256,9 +295,9 @@ class LayoutRenderer:
         draw=ImageDraw.Draw(image)
         draw.polygon(((876, 994), (854, 1008), (876, 1022)), fill=(255, 250, 244, 230))
         draw.rectangle((850, 995, 854, 1022), fill=(255, 250, 244, 230))
-        draw.ellipse((927, 975, 993, 1041), fill="#fffaf4")
-        draw.rectangle((950, 993, 957, 1023), fill="#223657")
-        draw.rectangle((964, 993, 971, 1023), fill="#223657")
+        draw.ellipse((927, 975, 993, 1041), fill=(255, 250, 244, 230))
+        draw.rounded_rectangle((951, 993, 957, 1022), radius=3, fill="#223657")
+        draw.rounded_rectangle((963, 993, 969, 1022), radius=3, fill="#223657")
         draw.polygon(((1044, 994), (1066, 1008), (1044, 1022)), fill=(255, 250, 244, 230))
         draw.rectangle((1067, 995, 1071, 1022), fill=(255, 250, 244, 230))
         return image

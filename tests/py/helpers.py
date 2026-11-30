@@ -60,3 +60,12 @@ LYRICS = [
     {"time": "00:00.50", "text": "第二句歌词", "translation": "second line"},
     {"time": "00:01.20", "text": "第三句歌词", "translation": ""},
 ]
+
+
+def quiet_server_logs() -> None:
+    """Silence per-request logging of the local service during tests."""
+    from studio import server
+    server.Handler.log_message = lambda *args: None
+
+
+quiet_server_logs()

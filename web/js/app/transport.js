@@ -79,7 +79,7 @@ export function animationLoop() {
   vinylBackground.sync();
   if (state.mediaEl === video && !video.paused && typeof video.requestVideoFrameCallback === "function") {
     scheduleVideoFrameDraw();
-  } else if (isPlaying()) {
+  } else if (state.mediaEl && !state.mediaEl.paused) {
     state.currentTime = state.mediaEl.currentTime;
     updateTransport();
     drawPreview();

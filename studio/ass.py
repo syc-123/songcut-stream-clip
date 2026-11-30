@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import bisect
 import math
+import re
+from functools import lru_cache
 from pathlib import Path
 
 from .common import PALETTES, fit_text, font, format_time, parse_time, scroll_center_index, theme_of
@@ -86,44 +88,98 @@ def _rect(events: list[str], start_cs: int, end_cs: int, x: int, y: int,
     _event(events, start_cs, end_cs, "{" + tags + "}" + shape + "{\\p0}", layer)
 
 
+@lru_cache(maxsize=8)
+def _font_em(key: str) -> tuple[float, float]:
+    """(ascent, ascent + descent) of a font, in em."""
+    ascent, descent = font(key, 1000).getmetrics()
+    return ascent / 1000, (ascent + descent) / 1000
+
+
+def ass_size(px: float, key: str = "sans") -> float:
+    """ASS font size for a canvas font of `px` pixels.
+
+    The canvas (and Pillow) size a font by its em; libass sizes it by its full line
+    height (ascent + descent): about 1.32 em for Microsoft YaHei, 1.45 em for Noto CJK.
+    """
+    return round(px * _font_em(key)[1], 2)
+
+
+def _text(events: list[str], start_cs: int, end_cs: int, value: str, x: float, baseline: float, px: float,
+          color, alpha: float = 1, *, bold: bool = False, key: str = "sans", font_name: str = "Microsoft YaHei",
+          right: bool = False, layer: int = 2, blur: float = 0) -> None:
+    """Place text like canvas fillText: (x, baseline) with a px font, left or right aligned."""
+    top = round(baseline - px * _font_em(key)[0], 2)
+    _label(events, start_cs, end_cs, value, x, top, ass_size(px, key), color, alpha, bold=bold,
+           font_name=font_name, alignment=9 if right else 7, layer=layer, blur=blur)
+
+
+# Lyric colours as (colour, alpha). They mirror the preview:
+# web/js/app/render-flow.js, render-vinyl.js and backgrounds.js (createGroupContrast).
+FLOW_LYRICS = {"active": ("#fffaf7", 1), "idle": ("#fff8f5", .72),
+               "active_translation": ("#fff8f5", .82), "idle_translation": ("#fff8f5", .5)}
+VINYL_LYRICS = {"active": ("#fffaf4", 1), "idle": ("#d1dded", 1),
+                "active_translation": ("#f0e3cf", 1), "idle_translation": ("#b9cbe1", 1)}
+CONTRAST_LYRICS = {"active": ((255, 250, 247), (21, 28, 36), 1), "idle": ((255, 248, 245), (32, 42, 53), .72),
+                   "active_translation": ((255, 248, 245), (37, 49, 62), .82),
+                   "idle_translation": ((255, 248, 245), (52, 65, 77), .5)}
+
+
+def contrast_colors(amount: float) -> dict:
+    """Lyric colours over a dynamic background: 0 = light text, 1 = dark text."""
+    return {key: (tuple(round(a + (b - a) * amount) for a, b in zip(light, dark)), alpha)
+            for key, (light, dark, alpha) in CONTRAST_LYRICS.items()}
+
+
 def _add_progress(events: list[str], duration_cs: int, duration: float, theme: str, colors: dict) -> None:
+    total_ms = round(duration * 1000)
     if theme == "center-record":
         for y,height,blur,alpha in [(1073,12,14,.55),(1077,3,2,.9)]:
             inverse_alpha=round((1-alpha)*255)
             tags=(f"\\an7\\pos(0,{y})\\c{_ass_color(colors['progress'])}\\alpha&H{inverse_alpha:02X}&"
-                  f"\\blur{blur}\\fscx0\\t(0,{round(duration*1000)},\\fscx100)\\p1")
+                  f"\\blur{blur}\\fscx0\\t(0,{total_ms},\\fscx100)\\p1")
             _event(events,0,duration_cs,"{"+tags+"}"+f"m 0 0 l 1920 0 1920 {height} 0 {height}"+"{\\p0}",3)
         return
+    # (x, y, width, height, colour, alpha) of each bar that grows with playback.
     if theme == "flow-player":
-        bars = [(96, 820, 558, 3), (96, 950, 558, 4)]
+        bars = [(96, 820, 558, 3, "#ffffff", .96), (96, 950, 558, 4, "#ffffff", .93)]
     elif theme == "vinyl-player":
-        bars = [(110, 946, 1700, 3)]
+        bars = [(110, 946, 1700, 3, colors["progress"], 1)]
     else:  # hydrogen-player
-        bars = [(79, 725, 418, 15)]
-    for x, y, width, height in bars:
-        tags = (f"\\an7\\pos({x},{y})\\c{_ass_color(colors['progress'])}"
-                f"\\fscx0\\t(0,{round(duration * 1000)},\\fscx100)\\p1")
-        shape = f"m 0 0 l {width} 0 {width} {height} 0 {height}"
-        _event(events, 0, duration_cs, "{" + tags + "}" + shape + "{\\p0}", 3)
-    if theme == "flow-player":
-        tags = (f"\\an7\\move(88,944,646,944,0,{round(duration * 1000)})"
-                f"\\c{_ass_color(colors['progress'])}\\p1")
-        circle = "m 8 0 b 12 0 16 4 16 8 b 16 12 12 16 8 16 b 4 16 0 12 0 8 b 0 4 4 0 8 0"
+        bars = [(79, 725, 418, 15, colors["progress"], 1)]
+    for x, y, width, height, color, alpha in bars:
+        tags = (f"\\an7\\pos({x},{y})\\c{_ass_color(color)}\\alpha&H{round((1 - alpha) * 255):02X}&"
+                f"\\fscx0\\t(0,{total_ms},\\fscx100)\\p1")
+        _event(events, 0, duration_cs, "{" + tags + "}" + f"m 0 0 l {width} 0 {width} {height} 0 {height}" + "{\\p0}", 3)
+    # Knob that travels with the bar: (start x, end x, top y, diameter, colour, alpha).
+    knob = {"flow-player": (88, 646, 944, 16, "#ffffff", .93),
+            "vinyl-player": (103, 1803, 940, 14, colors["progress"], 1)}.get(theme)
+    if knob:
+        x0, x1, y, d, color, alpha = knob
+        r = d / 2
+        circle = f"m {r:g} 0 b {r*1.5:g} 0 {d:g} {r*.5:g} {d:g} {r:g} b {d:g} {r*1.5:g} {r*1.5:g} {d:g} {r:g} {d:g} " \
+                 f"b {r*.5:g} {d:g} 0 {r*1.5:g} 0 {r:g} b 0 {r*.5:g} {r*.5:g} 0 {r:g} 0"
+        tags = (f"\\an7\\move({x0},{y},{x1},{y},0,{total_ms})\\c{_ass_color(color)}"
+                f"\\alpha&H{round((1 - alpha) * 255):02X}&\\p1")
         _event(events, 0, duration_cs, "{" + tags + "}" + circle + "{\\p0}", 4)
+    if theme == "flow-player":
+        # Remaining time counts down like the preview: floor(duration - t) seconds.
+        for remaining in range(math.floor(duration) + 1):
+            start_cs = max(0, round((duration - remaining - 1) * 100))
+            end_cs = min(duration_cs, round((duration - remaining) * 100))
+            _text(events, start_cs, end_cs, "−" + format_time(remaining), 654, 810, 18, colors["muted"],
+                  key="time", font_name="Consolas", bold=True, layer=3, right=True)
     for second in range(math.ceil(duration)):
         start_cs = second * 100
         end_cs = min(duration_cs, (second + 1) * 100)
         if theme == "flow-player":
-            _label(events, start_cs, end_cs, format_time(second), 96, 780, 18, colors["muted"],
-                   font_name="Consolas", layer=3)
-            _label(events, start_cs, end_cs, "−" + format_time(duration - second),
-                   654, 780, 18, colors["muted"], font_name="Consolas", alignment=9, layer=3)
+            _text(events, start_cs, end_cs, format_time(second), 96, 810, 18, colors["muted"],
+                  key="time", font_name="Consolas", bold=True, layer=3)
         elif theme == "vinyl-player":
-            _label(events, start_cs, end_cs, format_time(second), 110, 902, 20, colors["muted"],
-                   font_name="Consolas", layer=3)
-            _label(events, start_cs, end_cs, format_time(duration), 1810, 902, 20, colors["muted"],
-                   font_name="Consolas", alignment=9, layer=3)
-        else:  # hydrogen-player
+            time_style = dict(key="time", font_name="Consolas", bold=True, layer=3)
+            _text(events, start_cs, end_cs, format_time(second), 110, 922, 20, "#eef6ff", .83, **time_style)
+            _text(events, start_cs, end_cs, format_time(duration), 1810, 922, 20, "#eef6ff", .83,
+                  right=True, **time_style)
+        else:  # hydrogen-player (positions tuned for Consolas on Windows)
             _label(events, start_cs, end_cs, format_time(second), 78, 693, 21, colors["progress"],
                    font_name="Consolas", layer=3, bold=True)
             _label(events, start_cs, end_cs, format_time(duration), 498, 693, 21, colors["progress"],
@@ -132,35 +188,31 @@ def _add_progress(events: list[str], duration_cs: int, duration: float, theme: s
 
 def _add_player_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: list[dict],
                        times: list[float], seconds: float, colors: dict, scrolling: bool) -> None:
+    """流光播放器 lyrics; mirrors the "lyrics" group in render-flow.js."""
     selected = max(0, bisect.bisect_right(times, seconds + 0.02) - 1)
     center = scroll_center_index(lyrics, seconds) if scrolling else float(selected)
     active_progress = max(0.0, min(1.0, center - selected + 1)) if scrolling and selected > 0 else 1.0
-    first = max(0, math.floor(center) - 3)
-    last = min(len(lyrics), math.floor(center) + 4)
-    for index in range(first, last):
+    for index in range(max(0, math.floor(center) - 3), min(len(lyrics), math.floor(center) + 4)):
         line = lyrics[index]
-        y = round(520 + (index - center) * 148)
-        if y < 260 or y > 980:
-            continue
+        y = 520 + (index - center) * 148
         active = index == selected
         distance = abs(index - center)
-        fade = max(0.0, min(1.0, (y - 260) / 180, (980 - y) / 180))
-        opacity = (active_progress if active else max(.13, 1 - distance * .25)) * fade
-        size = 39 if active else 33
-        content = fit_text(line.get("text") or "（空白歌词）",
-                           font("sans_bold" if active else "sans", size), 950)
-        _label(events, start_cs, end_cs, content, 810, y - size, size,
-               colors["active_text"] if active else colors["idle_text"], opacity, bold=active,
-               blur=0 if active else min(5, distance * 1.35))
+        opacity = active_progress if active else max(.13, 1 - distance * .25)
+        blur = 0 if active else min(5, distance * 1.35)
+        px = 39 if active else 33
+        color, alpha = colors["active" if active else "idle"]
+        content = fit_text(line.get("text") or "（空白歌词）", font("sans_bold", px), 950)
+        _text(events, start_cs, end_cs, content, 810, y, px, color, alpha * opacity, bold=True, blur=blur)
         if line.get("translation"):
-            translation = fit_text(line["translation"], font("sans", 21 if active else 18), 950)
-            _label(events, start_cs, end_cs, translation, 812, y + 14, 21 if active else 18,
-                   colors["active_translation"] if active else colors["idle_translation"], opacity,
-                   blur=0 if active else min(5, distance * 1.35))
+            px = 21 if active else 18
+            color, alpha = colors["active_translation" if active else "idle_translation"]
+            translation = fit_text(line["translation"], font("sans", px), 950)
+            _text(events, start_cs, end_cs, translation, 812, y + 38, px, color, alpha * opacity, blur=blur)
 
 
 def _add_vinyl_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: list[dict],
                       times: list[float], seconds: float, colors: dict, scrolling: bool) -> None:
+    """黑胶歌词 lyrics; mirrors the "lyrics" group in render-vinyl.js."""
     selected = max(0, bisect.bisect_right(times, seconds + .02) - 1)
     center = scroll_center_index(lyrics, seconds) if scrolling else float(selected)
     first = math.floor(center)
@@ -169,23 +221,23 @@ def _add_vinyl_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: lis
         index = first + offset
         if not 0 <= index < len(lyrics):
             continue
-        y = round(555 + (offset - fraction) * 88)
+        y = 555 + (offset - fraction) * 88
         if not 300 <= y <= 817:
             continue
         active = index == selected
         edge = max(0.0, min(1.0, (y - 300) / 85, (817 - y) / 85))
         entering = max(0.0, min(1.0, center - selected + 1)) if active and scrolling and selected > 0 else 1.0
-        alpha = edge * (entering if active else max(.16, .52 - abs(index - center) * .1))
-        size = 36 if active else 29
+        opacity = edge * (entering if active else max(.16, .52 - abs(index - center) * .1))
+        px = 36 if active else 29
         line = lyrics[index]
-        content = fit_text(line.get("text") or "（空白歌词）",
-                           font("sans_bold" if active else "sans", size), 650)
-        _label(events, start_cs, end_cs, content, 1058, y - size,
-               size, colors["active_text"] if active else colors["idle_text"], alpha, bold=active)
+        color, alpha = colors["active" if active else "idle"]
+        content = fit_text(line.get("text") or "（空白歌词）", font("sans_bold" if active else "sans", px), 650)
+        _text(events, start_cs, end_cs, content, 1058, y, px, color, alpha * opacity, bold=active,
+              key="sans_bold" if active else "sans")
         if line.get("translation"):
+            color, alpha = colors["active_translation" if active else "idle_translation"]
             translation = fit_text(line["translation"], font("sans", 20), 650)
-            _label(events, start_cs, end_cs, translation, 1060, y + 10, 20,
-                   colors["active_translation"] if active else colors["idle_translation"], alpha)
+            _text(events, start_cs, end_cs, translation, 1060, y + 30, 20, color, alpha * opacity)
 
 
 def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling, palette):
@@ -206,13 +258,12 @@ def _add_hydrogen_lyrics(events, start_cs, end_cs, prepared, seconds, scrolling,
 
         def row_text(dark, text_clip, layer=2):
             for index, line in enumerate(row["main"]):
-                # libass sizes YaHei by its Windows line metrics (about 1.32 em).
                 y = round(top+10+(index*34-8)*row["scale"],2)
-                _label(events, start_cs, end_cs, line, 602, y, 37,
+                _label(events, start_cs, end_cs, line, 602, y, ass_size(28, "sans_bold"),
                        "#111820" if dark else palette["idle"], row["alpha"], bold=True, clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
             if row["translation"]:
                 y = round(top+10+(len(row["main"])*34-4)*row["scale"],2)
-                _label(events, start_cs, end_cs, row["translation"], 602, y, 24,
+                _label(events, start_cs, end_cs, row["translation"], 602, y, ass_size(18),
                        "#17202a" if dark else palette["sub"], row["alpha"], clip=text_clip, layer=layer, blur=row["blur"], scale=row["scale"])
 
         row_text(row["fill"] == 1,clip)
@@ -242,14 +293,14 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
         path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")
         return path
     if not lyrics:
-        if theme == "center-record":
-            pass
-        elif theme == "flow-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 480, 34, colors["empty"])
+        if theme == "flow-player":
+            hint = contrast_colors(contrast[0])["active"] if contrast else (colors["empty"], 1)
+            _text(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 810, 520, 34, *hint)
         elif theme == "vinyl-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 527, 30, "#151c24" if contrast and contrast[0] >= .5 else colors["empty"])
+            hint = contrast_colors(contrast[0])["active"] if contrast else ("#ecf3ff", .74)
+            _text(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 557, 30, *hint)
         elif theme == "hydrogen-player":
-            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, 37, colors["empty"])
+            _label(events, 0, duration_cs, "导入歌词后，会在这里逐句显示", 602, 306, ass_size(28), colors["empty"])
     else:
         boundaries = {0, duration_cs}
         if theme in ("flow-player", "vinyl-player") and contrast:
@@ -267,40 +318,33 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
         for start_cs, end_cs in zip(ordered, ordered[1:]):
             seconds = start_cs / 100
             if theme == "center-record":
+                # Positions are tuned for YaHei (canvas uses textBaseline "top").
                 for row in center_record.lyric_motion(lyrics,seconds,parse_time):
                     line=row["line"]
                     main=fit_text(line.get("text") or "（空白歌词）",font("sans",31),1400)
-                    _label(events,start_cs,end_cs,main,960,round(854+row["offset"],2),41,"#ece3e5",row["alpha"],alignment=8)
+                    _label(events,start_cs,end_cs,main,960,round(854+row["offset"],2),ass_size(31),"#ece3e5",row["alpha"],alignment=8)
                     sub=fit_text(line.get("translation",""),font("sans",20),1400)
-                    _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),26,"#b8a9ae",row["alpha"],alignment=8)
-            elif theme == "flow-player":
-                lyric_colors = colors
+                    _label(events,start_cs,end_cs,sub,960,round(904+row["offset"],2),ass_size(20),"#b8a9ae",row["alpha"],alignment=8)
+            elif theme in ("flow-player", "vinyl-player"):
                 if contrast:
-                    amount = contrast[min(len(contrast)-1, start_cs // 20)]
-                    def mix_color(light, dark):
-                        a = [int(light[i:i+2], 16) for i in (1,3,5)]
-                        b = [int(dark[i:i+2], 16) for i in (1,3,5)]
-                        return "#" + "".join(f"{round(x+(y-x)*amount):02x}" for x,y in zip(a,b))
-                    lyric_colors = {**colors,
-                        "active_text":mix_color("#fffaf7", "#151c24"),
-                        "idle_text":mix_color("#fff8f5", "#202a35"),
-                        "active_translation":mix_color("#fff8f5", "#25313e"),
-                        "idle_translation":mix_color("#fff8f5", "#34414d")}
-                _add_player_lyrics(events, start_cs, end_cs, lyrics, times, seconds, lyric_colors, scrolling)
-            elif theme == "vinyl-player":
-                lyric_colors = colors
-                if contrast:
-                    amount = contrast[min(len(contrast)-1, start_cs // 20)]
-                    def mix_vinyl(light, dark):
-                        a=[int(light[i:i+2],16) for i in (1,3,5)]
-                        b=[int(dark[i:i+2],16) for i in (1,3,5)]
-                        return "#"+"".join(f"{round(x+(y-x)*amount):02x}" for x,y in zip(a,b))
-                    lyric_colors = {**colors, "active_text":mix_vinyl("#fffaf4","#151c24"),
-                        "idle_text":mix_vinyl("#d1dded","#202a35"),
-                        "active_translation":mix_vinyl("#f0e3cf","#25313e"),
-                        "idle_translation":mix_vinyl("#b9cbe1","#34414d")}
-                _add_vinyl_lyrics(events, start_cs, end_cs, lyrics, times, seconds, lyric_colors, scrolling)
+                    lyric_colors = contrast_colors(contrast[min(len(contrast) - 1, start_cs // 20)])
+                else:
+                    lyric_colors = FLOW_LYRICS if theme == "flow-player" else VINYL_LYRICS
+                draw = _add_player_lyrics if theme == "flow-player" else _add_vinyl_lyrics
+                draw(events, start_cs, end_cs, lyrics, times, seconds, lyric_colors, scrolling)
             else:  # hydrogen-player
                 _add_hydrogen_lyrics(events, start_cs, end_cs, hydrogen_rows, seconds, scrolling, hydrogen_ink)
     path.write_text(ASS_HEADER + "\n".join(events) + "\n", encoding="utf-8")
     return path
+
+
+def write_alpha_ass(source: Path, target: Path) -> Path:
+    """Copy of an ASS file with every colour set to white.
+
+    FFmpeg's ass filter squares the alpha of semi-transparent text when it draws on a
+    transparent canvas. The exporter therefore renders each ASS file twice on opaque
+    black: the original gives colour x coverage, this white copy gives the true alpha.
+    """
+    text = re.sub(r"\\c&H[0-9A-Fa-f]{6}&", r"\\c&HFFFFFF&", Path(source).read_text(encoding="utf-8"))
+    Path(target).write_text(text, encoding="utf-8")
+    return Path(target)

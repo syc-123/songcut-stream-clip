@@ -1,10 +1,11 @@
 """ASS animation: lyrics and progress written for libass."""
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
 from helpers import LYRICS
-from studio.ass import escape_ass, write_ass
+from studio.ass import ass_size, escape_ass, write_alpha_ass, write_ass
 from studio.center_record import lyric_motion
 from studio.common import parse_time
 
@@ -58,6 +59,18 @@ class AssTests(unittest.TestCase):
 
     def test_empty_lyrics_show_a_hint(self):
         self.assertIn("导入歌词后", ass_text({"theme": "flow-player", "lyrics": []}, only="lyrics"))
+
+    def test_alpha_copy_turns_every_colour_white(self):
+        with tempfile.TemporaryDirectory() as folder:
+            source = write_ass({"theme": "hydrogen-player", "lyrics": LYRICS}, 2, Path(folder) / "a.ass")
+            text = write_alpha_ass(source, Path(folder) / "b.ass").read_text(encoding="utf-8")
+            colours = set(re.findall(r"\\c(&H[0-9A-F]{6}&)", text))
+            self.assertEqual(colours, {"&HFFFFFF&"})
+            self.assertIn("\\alpha&H", text)   # transparency is kept
+
+    def test_ass_size_converts_em_to_line_height(self):
+        self.assertGreater(ass_size(30), 30 * 1.2)   # every CJK UI font is taller than 1.2 em
+        self.assertLess(ass_size(30), 30 * 1.6)
 
     def test_legacy_theme_falls_back_to_flow_layout(self):
         legacy = ass_text({"theme": "paper", "lyrics": LYRICS}, only="lyrics")

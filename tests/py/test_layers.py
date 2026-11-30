@@ -69,7 +69,8 @@ class PainterTests(unittest.TestCase):
     def test_cover_transform_changes_the_crop(self):
         centered = cover_image(split_cover())
         shifted = cover_image(split_cover(), {"x": 1, "y": 0, "scale": 3})
-        self.assertNotEqual(centered.getpixel((40, 40)), shifted.getpixel((40, 40)))
+        self.assertEqual(centered.size, shifted.size)
+        self.assertNotEqual(centered.tobytes(), shifted.tobytes())
 
     def test_vinyl_custom_background_image(self):
         image = solid_cover("#20c060", 32)

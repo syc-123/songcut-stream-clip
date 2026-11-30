@@ -22,7 +22,9 @@ export const state = {
   videoDrag: null,
   videoFrameRequest: 0,
   /** Free-layout editor handle (layout-editor.js). */
-  layoutUi: null
+  layoutUi: null,
+  /** Draw controls in their "playing" state without media (used by tests/parity). */
+  forcePlaying: false
 };
 
 /** Duration of the loaded media, or the project's typed duration before media is loaded. */
@@ -32,7 +34,7 @@ export function mediaDuration() {
 }
 
 export function isPlaying() {
-  return !!state.mediaEl && !state.mediaEl.paused;
+  return state.forcePlaying || (!!state.mediaEl && !state.mediaEl.paused);
 }
 
 /** True when the cover area shows the imported video (not the custom cover image). */

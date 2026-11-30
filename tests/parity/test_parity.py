@@ -48,7 +48,7 @@ OUTPUT = Path(__file__).resolve().parent / "output"
 SCALE = 4                 # compare at 480x270
 # Mean absolute difference (0-255, averaged over RGB) allowed per region.
 # Override with SONGCUT_PARITY_TOLERANCE when calibrating on a new machine.
-TOLERANCE = float(os.environ.get("SONGCUT_PARITY_TOLERANCE", "14"))
+TOLERANCE = float(os.environ.get("SONGCUT_PARITY_TOLERANCE", "10"))
 DURATION = 2.0
 LYRICS = [
     {"time": "00:00.00", "text": "第一句歌词 Preview", "translation": "first line"},

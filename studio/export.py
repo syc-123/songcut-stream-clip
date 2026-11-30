@@ -16,7 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from . import hydrogen
-from .ass import write_ass
+from .ass import write_alpha_ass, write_ass
 from .common import theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
 from .layers import SCHEMA, LayoutRenderer, normalize_layout, transform_layer
@@ -60,8 +60,10 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
     layout = renderer.layout
     bounds = SCHEMA[theme]
     renderer.background.save(path / "layout-background.png")
-    write_ass(project, job["duration"], path / "layout-lyrics.ass", only="lyrics", contrast=contrast)
-    write_ass(project, job["duration"], path / "layout-progress.ass", only="progress")
+    for key in ("lyrics", "progress"):
+        source = write_ass(project, job["duration"], path / f"layout-{key}.ass", only=key,
+                           contrast=contrast if key == "lyrics" else None)
+        write_alpha_ass(source, path / f"layout-{key}-alpha.ass")
 
     dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ("vinyl-player", "center-record")))
     box = None
@@ -217,8 +219,13 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         height = max(2, round(HEIGHT * scale))
         x = round(box["x"] + transform["x"] - box["x"] * scale)
         y = round(box["y"] + transform["y"] - box["y"] * scale)
-        graph.append(f"color=c=black@0:s=1920x1080:r={fps}:d={duration:.6f},format=rgba,"
-                     f"ass=layout-{key}.ass:alpha=1,scale={width}:{height}:flags=bilinear[ass_{key}]")
+        # Render on opaque black twice (real colours, then all white) and rebuild straight
+        # alpha: drawing on a transparent canvas would square the alpha of faded text.
+        canvas = f"color=c=black:s=1920x1080:r={fps}:d={duration:.6f},format=rgb24"
+        graph.append(f"{canvas},ass=layout-{key}.ass[ass_{key}_color]")
+        graph.append(f"{canvas},ass=layout-{key}-alpha.ass,format=gray[ass_{key}_alpha]")
+        graph.append(f"[ass_{key}_color][ass_{key}_alpha]alphamerge,unpremultiply=inplace=1,format=rgba,"
+                     f"scale={width}:{height}:flags=bilinear[ass_{key}]")
         overlay(adapt("ass_" + key, key), x, y)
 
     for key, transform in assets["layout"].items():

@@ -13,6 +13,7 @@ studio/                         Python 包：本机服务 + 视频导出
 tests/js/                       node --test
 tests/py/                       python -m unittest（含真实 FFmpeg 端到端导出）
 tests/parity/                   预览 ↔ 导出一致性测试（Playwright + FFmpeg）
+tests/ui/                       界面冒烟测试：在真实页面里导入素材并导出 MP4
 examples/                       示例歌词
 docs/history/                   早期各功能的设计记录（描述的是当时的实现，仅供参考）
 ```
@@ -74,6 +75,13 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 
 漏改一边会被 `tests/parity` 发现：它用同一个项目在同一时刻分别截取预览和成片画面，按区域比较。
 
+两个容易踩的坑（都已在 `ass.py` / `export.py` 处理）：
+
+- **字号**：Canvas 和 Pillow 按 em 定字号，libass 的 `\fs` 按字体整行高度（ascent + descent）定字号，雅黑约 1.32 em。ASS 里用 `ass_size(px)` 换算，用 `_text()` 按 Canvas 基线定位。
+- **半透明**：FFmpeg 的 `ass` 滤镜画在透明画布上时会把半透明文字的 alpha 平方。导出时每个 ASS 文件在不透明黑底上渲染两遍（原色一遍、全白一遍），再 `alphamerge` + `unpremultiply` 还原真实透明度。
+
+已知差异：黑胶唱片的光泽在预览中随唱片转动，成片里只有中央封面转动。
+
 ## 测试
 
 ```bat
@@ -81,14 +89,15 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 python -m unittest discover -s tests/py -v
 
 :: 前端小模块
-node --test tests/js
+node --test "tests/js/*.test.js"
 
-:: 预览 ↔ 导出一致性（需要 FFmpeg、Chrome / Edge）
+:: 预览 ↔ 导出一致性、界面冒烟测试（需要 FFmpeg、Chrome / Edge）
 pip install -r requirements-dev.txt
 python -m unittest discover -s tests/parity -v
+python -m unittest discover -s tests/ui -v
 ```
 
-一致性测试会把每个对比画面写到 `tests/parity/output/`：`*-preview.png`、`*-export.png`、`*-diff.png`，以及各区域的差异分数 `report.json`。Chrome 和 libass 的文字抗锯齿本来就略有差别，所以设置了容差（默认 14，可以用环境变量 `SONGCUT_PARITY_TOLERANCE` 调整）。超过容差的区域会列在失败信息里。
+一致性测试会把每个对比画面写到 `tests/parity/output/`：`*-preview.png`、`*-export.png`、`*-diff.png`，以及各区域的差异分数 `report.json`。Chrome 和 libass 的文字抗锯齿本来就略有差别，所以设置了容差（默认 10，可以用环境变量 `SONGCUT_PARITY_TOLERANCE` 调整）。超过容差的区域会列在失败信息里。
 
 静态检查（可选）：
 

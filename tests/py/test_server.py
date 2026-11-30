@@ -154,6 +154,10 @@ class HttpTests(unittest.TestCase):
             status, video = running.request("GET", f"/api/exports/{job_id}/download")
             self.assertEqual(status, 200)
             self.assertEqual(video[4:8], b"ftyp")
+            # The server drops the job right after the last byte is sent.
+            deadline = time.monotonic() + 3
+            while job_id in server.JOBS and time.monotonic() < deadline:
+                time.sleep(.05)
             self.assertNotIn(job_id, server.JOBS)
 
 

@@ -41,14 +41,18 @@ requestAnimationFrame(animationLoop);
 // Small automation hook used by tests/parity: render a project at a given time and
 // return the canvas as a PNG data URL once its images have loaded.
 window.SongcutStudio = {
-  async render(project, seconds) {
+  async render(project, seconds, playing = true) {
     state.project = normalizeProject(project);
     state.currentTime = seconds;
+    state.forcePlaying = playing;
+    state.coverImage = null;
+    state.vinylBackgroundImage = null;
     refreshAll();
     renderLyricEditor();
     const loaded = () => (!state.project.coverData || state.coverImage) &&
       (!state.project.vinylBackgroundData || state.vinylBackgroundImage);
     for (let tries = 0; !loaded() && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise(resolve => setTimeout(resolve, 50));  // let cover colour sampling finish
     await document.fonts.ready;
     drawPreview();
     return canvas.toDataURL("image/png");

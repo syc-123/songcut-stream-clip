@@ -1,0 +1,87 @@
+"""UI smoke test: use the real page like a person would and export an MP4.
+
+Opens the editor in headless Chrome, imports a short audio clip and the sample
+lyrics, switches themes and the lyric style, then clicks 导出视频 and waits for
+the downloaded file. Catches broken wiring between the page and the service.
+
+Run:  python -m unittest discover -s tests/ui -v
+Needs FFmpeg, `pip install playwright` and Chromium / Chrome / Edge.
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tests" / "py"))
+sys.path.insert(0, str(ROOT / "tests" / "parity"))
+
+from helpers import FFMPEG, make_media  # noqa: E402
+from studio import server  # noqa: E402
+from test_parity import browser_executable, playwright_available  # noqa: E402
+
+
+@unittest.skipUnless(FFMPEG, "FFmpeg not installed")
+@unittest.skipUnless(playwright_available(), "pip install playwright")
+class SmokeTests(unittest.TestCase):
+    def test_import_edit_and_export(self):
+        from playwright.sync_api import sync_playwright
+        instance = server.SingleInstanceServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=instance.serve_forever, daemon=True).start()
+        errors: list[str] = []
+        try:
+            with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
+                folder = Path(folder)
+                audio = make_media(folder, video=False, duration=2.0)
+                video = make_media(folder, video=True, duration=2.0)
+                executable = browser_executable()
+                try:
+                    browser = playwright.chromium.launch(executable_path=executable) if executable \
+                        else playwright.chromium.launch()
+                except Exception as exc:
+                    self.skipTest(f"no Chromium available: {exc}")
+                page = browser.new_page(accept_downloads=True, viewport={"width": 1500, "height": 950})
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{instance.server_port}/")
+                page.wait_for_function("window.SongcutStudio !== undefined")
+
+                page.set_input_files("#media-input", str(audio))
+                page.wait_for_function("document.querySelector('#song-duration').value === '00:02'")
+                page.set_input_files("#lyrics-file-input", str(ROOT / "examples" / "示例歌词.txt"))
+                page.wait_for_function("document.querySelectorAll('.lyric-row').length > 0")
+                page.fill("#song-title", "冒烟测试")
+                for theme in ("vinyl-player", "hydrogen-player", "center-record", "flow-player"):
+                    page.select_option("#theme-select", theme)
+                page.click("#lyric-style-scroll")
+                page.click("#play-toggle")
+                page.wait_for_timeout(300)
+                page.click("#play-toggle")
+
+                with page.expect_download(timeout=120_000) as download_info:
+                    page.click("#export-video")
+                target = folder / "out.mp4"
+                download_info.value.save_as(target)
+                self.assertGreater(target.stat().st_size, 10_000)
+                self.assertEqual(target.read_bytes()[4:8], b"ftyp")
+                page.wait_for_function("document.querySelector('#export-status').textContent.includes('MP4')")
+
+                # Video source: 60 fps path through the same button.
+                page.set_input_files("#video-input", str(video))
+                page.wait_for_function("document.querySelector('#visual-source-video').getAttribute('aria-pressed') === 'true'")
+                with page.expect_download(timeout=120_000) as download_info:
+                    page.click("#export-video")
+                download_info.value.save_as(folder / "video.mp4")
+                self.assertGreater((folder / "video.mp4").stat().st_size, 10_000)
+                browser.close()
+        finally:
+            instance.shutdown()
+            instance.server_close()
+        self.assertEqual(errors, [], "JavaScript errors on the page")
+
+
+if __name__ == "__main__":
+    unittest.main()

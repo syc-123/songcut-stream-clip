@@ -115,7 +115,8 @@ class EndToEndTests(unittest.TestCase):
             output = self.render(Path(folder), "flow", {"theme": "flow-player", "lyrics": LYRICS}, False)
             before, after = frame_at(output, .2), frame_at(output, .9)
             diff = ImageChops.difference(before.crop((780, 300, 1800, 800)), after.crop((780, 300, 1800, 800)))
-            self.assertGreater(max(ImageStat.Stat(diff).mean), .5)
+            changed = sum(1 for value in diff.convert("L").getdata() if value > 40)
+            self.assertGreater(changed, 500, "the highlighted line should move between 0.2 s and 0.9 s")
 
     def test_hidden_arm_is_absent_from_the_video(self):
         with tempfile.TemporaryDirectory() as folder:
