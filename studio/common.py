@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import math
+import json
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -68,7 +69,21 @@ FONT_LABELS = {
     "Source Han Sans SC": "思源黑体", "Source Han Serif SC": "思源宋体",
     "Noto Sans CJK SC": "思源黑体 (Noto)", "Noto Serif CJK SC": "思源宋体 (Noto)",
 }
+# Open-source fonts shipped with the studio (web/fonts, listed in fonts.json).
+BUNDLED_FONT_DIR = Path(__file__).resolve().parent.parent / "web" / "fonts"
+
+
+@lru_cache(maxsize=1)
+def bundled_fonts() -> list[dict]:
+    """fonts.json entries: family, label (Chinese), file, weight ("400" or a variable range), category."""
+    try:
+        return json.loads((BUNDLED_FONT_DIR / "fonts.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
 FONT_SCAN_DIRS = [
+    BUNDLED_FONT_DIR,
     Path(os.environ["SONGCUT_FONT_DIR"]) if os.environ.get("SONGCUT_FONT_DIR") else None,
     Path(r"C:\Windows\Fonts"),
     Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts" if os.environ.get("LOCALAPPDATA") else None,
@@ -81,8 +96,17 @@ BOLD_STYLES = ("bold", "粗体", "semibold", "demibold", "heavy", "black")
 def system_fonts() -> dict[str, dict]:
     """Installed font families: {family: {"label", "regular": (path, index), "bold": (path, index) | None}}."""
     found: dict[str, dict] = {}
+    # Bundled fonts: names come from fonts.json. Variable fonts (-VF) are left out here because
+    # Pillow and libass would draw their thinnest default instance; the cover editor uses them.
+    for item in bundled_fonts():
+        path = BUNDLED_FONT_DIR / item["file"]
+        if path.is_file() and " " not in item["weight"]:
+            face = (str(path), 0)
+            bold = int(item["weight"]) >= 600
+            found[item["family"]] = {"label": item["label"], "regular": None if bold else face, "bold": face if bold else None,
+                                     "bundled": True}
     for folder in filter(None, FONT_SCAN_DIRS):
-        if not folder.is_dir():
+        if not folder.is_dir() or folder == BUNDLED_FONT_DIR:
             continue
         for path in sorted(folder.rglob("*")):
             if path.suffix.lower() not in (".ttf", ".ttc", ".otf", ".otc"):
@@ -95,6 +119,8 @@ def system_fonts() -> dict[str, dict]:
                 if not family:
                     continue
                 entry = found.setdefault(family, {"label": FONT_LABELS.get(family, family), "regular": None, "bold": None})
+                if entry.get("bundled"):
+                    continue
                 lower = (style or "").lower()
                 face = (str(path), index)
                 boldish = any(word in lower for word in BOLD_STYLES)

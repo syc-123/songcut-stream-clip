@@ -10,6 +10,7 @@ import { status, refreshAll } from "./ui.js";
 import { updateTransport } from "./transport.js";
 import { renderLyricEditor } from "./lyrics-editor.js";
 import { flowBackground, vinylBackground, backgroundFor } from "./backgrounds.js";
+import { coverJpegDataUrl } from "./cover.js";
 
 const { getVideoPlacement } = window.SongcutVideoFrame;
 
@@ -119,12 +120,19 @@ async function exportVideo() {
     if (!service.available) throw new Error("本机找不到 FFmpeg，无法合成 MP4。请安装 FFmpeg 后从启动脚本打开制作台。");
     if (!service.ass) throw new Error("当前 FFmpeg 缺少 ASS 字幕（libass）功能，请换用完整版 FFmpeg。");
     const useVideo = videoIsSelected();
+    // 视频封面 → MP4 thumbnail (optional, off by default).
+    let embedCover = "";
+    if (project.cover.embed) {
+      status("正在生成要嵌入的视频封面……");
+      embedCover = await coverJpegDataUrl();
+    }
     const placement = useVideo ? getVideoPlacement(video.videoWidth, video.videoHeight, coverFrame.size, project.videoTransform) : null;
     const created = await api("/api/exports", {
       method: "POST", headers: { "Content-Type": "application/json" }, signal: job.controller.signal,
       body: JSON.stringify({
-        duration, useVideo, placement, filename: fileStem(project),
-        project: { ...project, coverData: useVideo ? "" : project.coverData }
+        duration, useVideo, placement, filename: fileStem(project), embedCover,
+        // The cover editor's pictures are not needed for the video itself.
+        project: { ...project, coverData: useVideo ? "" : project.coverData, cover: undefined }
       })
     });
     job.jobId = created.id;

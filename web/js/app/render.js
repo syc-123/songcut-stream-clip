@@ -8,6 +8,21 @@ import { drawCover } from "./render-common.js";
 import { drawFlow } from "./render-flow.js";
 import { drawVinyl } from "./render-vinyl.js";
 import { drawImmersive, drawTurntable } from "./render-portrait.js";
+import { drawCoverPreview } from "./cover.js";
+
+/** Bundled fonts chosen in the free layout must be loaded before the canvas can use them. */
+const requested = new Set();
+function ensureLayoutFonts(project) {
+  const layout = window.SongcutLayout;
+  for (const id of Object.keys(layout.groups(project.theme))) {
+    const family = layout.fontOf(project, id);
+    if (!family || requested.has(family)) continue;
+    requested.add(family);
+    for (const weight of [400, 700]) {
+      document.fonts.load(`${weight} 40px "${family}"`).then(faces => { if (faces.length) drawPreview(); }).catch(() => {});
+    }
+  }
+}
 
 export function hasCustomLayout(project) {
   return window.SongcutLayout.hasCustomLayout(project);
@@ -24,7 +39,13 @@ export function syncCanvasSize(theme) {
 
 export function drawPreview() {
   const project = state.project;
+  if (state.coverMode) {
+    drawCoverPreview();
+    state.layoutUi?.refresh();
+    return;
+  }
   syncCanvasSize(project.theme);
+  ensureLayoutFonts(project);
   state.layoutUi?.refresh();
   el["layout-export-note"].classList.toggle("hidden", !hasCustomLayout(project));
   const options = { lines: sortedLyrics(project), seconds: state.currentTime, duration: mediaDuration(), drawCover, parseTime };

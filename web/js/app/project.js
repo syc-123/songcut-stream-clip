@@ -23,6 +23,8 @@ export function blankProject() {
     visualSource: "video",
     videoTransform: { x: 0, y: 0, scale: 1 },
     coverTransform: { x: 0, y: 0, scale: 1 },
+    /** 视频封面 settings (web/js/lib/cover-styles.js). */
+    cover: window.SongcutCover.normalizeCover(),
     lyrics: [],
     flowBackgroundName: "",
     flowBackgroundBlur: 0,
@@ -83,6 +85,7 @@ export function normalizeProject(input) {
       translation: String(line.translation || "")
     }));
   }
+  base.cover = window.SongcutCover.normalizeCover(value.cover);
   return base;
 }
 

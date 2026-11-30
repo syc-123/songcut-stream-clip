@@ -289,6 +289,19 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     return cmd
 
 
+def embed_cover(ffmpeg: str, folder: Path, jpeg: bytes) -> None:
+    """Attach the 视频封面 JPEG to output.mp4 as its thumbnail (streams are copied, not re-encoded)."""
+    (folder / "cover-embed.jpg").write_bytes(jpeg)
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", "output.mp4", "-i", "cover-embed.jpg",
+               "-map", "0", "-map", "1", "-c", "copy", "-c:v:1", "mjpeg", "-disposition:v:1", "attached_pic",
+               "-movflags", "+faststart", "output-cover.mp4"]
+    result = subprocess.run(command, cwd=folder, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode or not (folder / "output-cover.mp4").is_file():
+        raise ValueError("嵌入视频封面失败：" + result.stderr.strip()[-600:])
+    (folder / "output-cover.mp4").replace(folder / "output.mp4")
+
+
 def render_job(job: dict, ffmpeg: str, attach_process, clean_job_files) -> None:
     """Run one export job to completion, updating job['state'] / job['progress']."""
     process = None
@@ -324,6 +337,8 @@ def render_job(job: dict, ffmpeg: str, attach_process, clean_job_files) -> None:
                     pass
         if process.wait() or not (Path(job["path"]) / "output.mp4").is_file():
             raise ValueError("FFmpeg 合成失败：" + " ".join(tail[-5:])[-900:])
+        if job.get("embed_cover") and job["state"] != "cancelled":
+            embed_cover(ffmpeg, Path(job["path"]), job["embed_cover"])
         with job["lock"]:
             if job["state"] == "cancelled":
                 return

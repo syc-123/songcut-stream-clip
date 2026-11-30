@@ -6,7 +6,8 @@
 启动制作台.bat / 关闭制作台.bat   启动、关闭本机服务（python -m studio.launch / python -m studio.close）
 web/                            浏览器页面（由本机服务直接提供，没有构建步骤）
   index.html, styles.css
-  layout-schema.json            各主题可排版元素的原始位置（前后端共用）
+  layout-schema.json            各主题可排版元素的原始位置（前后端共用）；cover-16x9 等是视频封面的四种尺寸
+  fonts/                        自带开源字体：fonts.json（清单）、fonts.css（@font-face）、licenses/
   js/lib/                       可单独测试的小模块（经典脚本，同时支持 Node require）
   js/app/                       编辑器本体（ES modules，入口 main.js）
 studio/                         Python 包：本机服务 + 视频导出
@@ -35,7 +36,8 @@ docs/history/                   早期各功能的设计记录（描述的是当
 | `transport.js` | 播放条、进度、逐帧重绘 |
 | `lyrics-editor.js` | 歌词时间线面板 |
 | `bindings.js` | 素材、歌曲信息、画面拖动、主题设置的事件绑定 |
-| `export.js` | 保存 / 导入 JSON、导出 PNG、导出视频 |
+| `export.js` | 保存 / 导入 JSON、导出 PNG、导出视频（勾选时附带封面 JPEG） |
+| `cover.js` | 视频封面模式：切换、绘制（预览和导出共用 `drawCoverTo`）、底图拖动 / 取帧、样式面板、PNG / JPG 导出 |
 
 ### studio（本机服务与导出）
 
@@ -47,7 +49,7 @@ docs/history/                   早期各功能的设计记录（描述的是当
 | `layers.py` | 用 Pillow 把每个主题元素画成透明图层，按自由排版移动 / 缩放 |
 | `ass.py` | 把歌词和进度动画写成 ASS 字幕，由 libass 在 FFmpeg 里逐帧渲染 |
 | `contrast.py` | 动态背景亮度采样（自动深浅色） |
-| `common.py` | 字体、时间解析、调色板、封面裁切 |
+| `common.py` | 字体（含 `web/fonts` 自带字体）、时间解析、调色板、封面裁切 |
 | `hydrogen.py` / `center_record.py` | 氢音、居中唱片的配色与歌词运动曲线 |
 | `portrait.py` | 竖屏主题的版式常量、逐字填充和滚动计算、静态图层绘制 |
 
@@ -105,6 +107,16 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 | 进度、时间与播放装饰 | `flowProgressGeometry()` | `layers.flow_progress_geometry()`、`ass._add_flow_progress` |
 
 字体列表来自 `GET /api/fonts`（`common.system_fonts()` 扫描 Windows 字体目录）。导出时把选中的字体文件复制到任务目录的 `fonts/`，通过 `ass=...:fontsdir=fonts` 交给 libass。
+
+## 视频封面
+
+封面完全在浏览器里绘制：预览和导出的 PNG / JPG 用的是同一个 `drawCoverTo()`，所以不需要 Python 那一套和一致性测试。
+
+- 设置在 `project.cover`（`cover-styles.js` 的 `normalizeCover`）；文字样式字段、一键风格、按文字语种选字体、带效果的文字绘制（`drawStyledText`）、线框都在 `js/lib/cover-styles.js`。
+- 位置、区域大小、字体、字号复用自由排版：`layout-schema.json` 里的 `cover-16x9` / `cover-4x3` / `cover-3x4` / `cover-9x16` 是四个“伪主题”。封面模式下，排版编辑器拿到的是 `coverView()`：同一个项目对象，只是 `theme` 换成当前封面尺寸。
+- 画布不会主动加载 `@font-face` 字体，所以用到自带字体前会先 `document.fonts.load()`，加载完再重绘；导出前会等字体就绪。
+- 嵌入 MP4：导出请求带 `embedCover`（JPEG data URI，`server.validate_export_request` 校验）。正常合成完成后，`export.embed_cover()` 用 `-c copy` 把它作为 `attached_pic` 流加进去，不重新编码。
+- 可调粗细的字体（文件名带 `-VF`）不进 Python 字体表：Pillow 和 libass 会用它们最细的默认字重，和预览对不上。
 
 ## 测试
 

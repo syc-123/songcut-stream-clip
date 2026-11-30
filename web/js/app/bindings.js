@@ -194,7 +194,7 @@ function bindPictureFraming() {
       point.y >= frame.y && point.y <= frame.y + (frame.height ?? frame.size);
   };
   canvas.addEventListener("pointerdown", event => {
-    if (state.exportState) return;
+    if (state.exportState || state.coverMode) return;   // cover mode pans its own background (cover.js)
     const point = canvasPoint(event);
     if (!canAdjustPicture() || !insideCover(point)) {
       // Outside edit mode a drag only pans the picture inside the cover; say how to move elements.
@@ -238,7 +238,7 @@ function bindPictureFraming() {
   canvas.addEventListener("pointerup", finishDrag);
   canvas.addEventListener("pointercancel", finishDrag);
   canvas.addEventListener("wheel", event => {
-    if (state.exportState || !canAdjustPicture() || !insideCover(canvasPoint(event))) return;
+    if (state.exportState || state.coverMode || !canAdjustPicture() || !insideCover(canvasPoint(event))) return;
     event.preventDefault();
     const transform = currentTransform();
     applyVisualTransform({ ...transform, scale: transform.scale * Math.exp(-event.deltaY * 0.001) });

@@ -16,6 +16,8 @@ Other: GET /api/status, POST /api/gif-preview, POST /api/shutdown
 from __future__ import annotations
 
 import atexit
+import base64
+import binascii
 import json
 import math
 import os
@@ -32,7 +34,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlparse
 
-from .common import FONT_LABELS, THEMES, parse_time, system_fonts
+from .common import FONT_LABELS, THEMES, bundled_fonts, parse_time, system_fonts
 from .export import render_job
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -159,8 +161,12 @@ def shutdown_studio(server: ThreadingHTTPServer) -> None:
 
 def font_list() -> list[dict]:
     """Installed fonts for the layout editor: Chinese-named common fonts first, then A-Z."""
-    fonts = [{"family": family, "label": entry["label"]} for family, entry in system_fonts().items()]
-    return sorted(fonts, key=lambda item: (item["family"] not in FONT_LABELS, item["label"].lower()))
+    fonts = [{"family": family, "label": entry["label"], "bundled": bool(entry.get("bundled"))}
+             for family, entry in system_fonts().items()]
+    # Bundled fonts first (in fonts.json order), then Chinese-named common fonts, then A-Z.
+    order = {item["family"]: index for index, item in enumerate(bundled_fonts())}
+    return sorted(fonts, key=lambda item: (not item["bundled"], order.get(item["family"], 0),
+                                           item["family"] not in FONT_LABELS, item["label"].lower()))
 
 
 def safe_filename(value) -> str:
@@ -192,8 +198,20 @@ def validate_export_request(value: dict) -> dict:
         if (any(not math.isfinite(number) for number in placement.values())
                 or not 643 <= placement["dw"] <= 20000 or not 643 <= placement["dh"] <= 20000):
             raise ValueError("视频位置无效")
+    embed = value.get("embedCover") or ""
+    embed_cover = None
+    if embed:
+        prefix = "data:image/jpeg;base64,"
+        if not isinstance(embed, str) or not embed.startswith(prefix):
+            raise ValueError("视频封面格式无效")
+        try:
+            embed_cover = base64.b64decode(embed[len(prefix):], validate=True)
+        except (ValueError, binascii.Error) as exc:
+            raise ValueError("视频封面格式无效") from exc
+        if not embed_cover.startswith(b"\xff\xd8") or len(embed_cover) > 20_000_000:
+            raise ValueError("视频封面格式无效")
     return {"duration": duration, "project": project, "use_video": use_video,
-            "placement": placement, "filename": safe_filename(value.get("filename"))}
+            "placement": placement, "filename": safe_filename(value.get("filename")), "embed_cover": embed_cover}
 
 
 def new_job(fields: dict) -> dict:

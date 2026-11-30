@@ -176,6 +176,118 @@ class SmokeTests(unittest.TestCase):
             instance.server_close()
         self.assertEqual(errors, [], "JavaScript errors on the page")
 
+    def test_video_cover(self):
+        """视频封面: picture / video frame, sizes, presets, free layout, PNG / JPG, embedding in the MP4."""
+        import json
+        import subprocess
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        from helpers import FFPROBE
+        instance = server.SingleInstanceServer(("127.0.0.1", 0), server.Handler)
+        threading.Thread(target=instance.serve_forever, daemon=True).start()
+        errors: list[str] = []
+        try:
+            with tempfile.TemporaryDirectory() as folder, sync_playwright() as playwright:
+                folder = Path(folder)
+                video = make_media(folder, video=True, duration=2.0)
+                picture = folder / "bg.png"
+                Image.new("RGB", (1200, 900), (90, 60, 140)).save(picture)
+                executable = browser_executable()
+                try:
+                    browser = playwright.chromium.launch(executable_path=executable) if executable \
+                        else playwright.chromium.launch()
+                except Exception as exc:
+                    self.skipTest(f"no Chromium available: {exc}")
+                page = browser.new_page(accept_downloads=True, viewport={"width": 1500, "height": 950})
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.goto(f"http://127.0.0.1:{instance.server_port}/")
+                page.wait_for_function("window.SongcutStudio !== undefined")
+                page.set_input_files("#video-input", str(video))
+                page.wait_for_function("document.querySelector('#song-duration').value === '00:02'")
+                page.fill("#song-title", "封面测试")
+                page.fill("#song-artist", "主播")
+                project = lambda: page.evaluate("window.SongcutStudio.project()")
+
+                page.click("#mode-cover")
+                self.assertEqual(page.evaluate("document.body.dataset.mode"), "cover")
+                self.assertTrue(page.is_hidden("#theme-select"))
+                for aspect, size in (("4x3", [1440, 1080]), ("3x4", [1080, 1440]), ("9x16", [1080, 1920]), ("16x9", [1920, 1080])):
+                    page.select_option("#cover-aspect", aspect)
+                    self.assertEqual(page.evaluate("[preview.width, preview.height]"), size)
+
+                # Picture source: uploaded image, then a video frame remembered with its time.
+                page.set_input_files("#cover-image-input", str(picture))
+                page.wait_for_function("window.SongcutStudio.project().cover.imageData.length > 100")
+                page.click("#cover-source-video")
+                page.eval_on_selector("#seek", "e => { e.value = 1.1; e.dispatchEvent(new Event('input')); }")
+                page.wait_for_function("Math.abs(window.SongcutStudio.project().cover.frameTime - 1.1) < .05")
+                self.assertGreater(len(project()["cover"]["frameData"]), 1000)
+
+                # Text, artist line and a preset (font + style for title / artist / extra).
+                page.fill("#cover-title", "第一行\n第二行")
+                page.fill("#cover-extra", "原唱：某某")
+                page.click("#cover-presets button[data-preset=neon]")
+                cover = project()["cover"]
+                self.assertEqual(cover["title"], "第一行\n第二行")
+                self.assertEqual(cover["preset"], "neon")
+                self.assertEqual(cover["styles"]["title"]["fillOpacity"], 0)
+                self.assertEqual(project()["layouts"]["cover-16x9"]["title"]["font"], "Noto Sans SC")
+                page.select_option("#cover-style-target", "artist")
+                page.eval_on_selector("#cover-style-fields input[data-key=glowSize]",
+                                      "e => { e.value = 33; e.dispatchEvent(new Event('input')); }")
+                self.assertEqual(project()["cover"]["styles"]["artist"]["glowSize"], 33)
+                page.uncheck("#cover-show-artist")
+                self.assertFalse(project()["cover"]["showArtist"])
+                page.check("#cover-show-artist")
+
+                # Free layout on the cover: the drag layer covers the canvas and moves the title.
+                page.click("#layout-edit")
+                box = page.query_selector("#preview").bounding_box()
+                overlay = page.query_selector("#layout-overlay").bounding_box()
+                for key in ("x", "y", "width", "height"):
+                    self.assertAlmostEqual(overlay[key], box[key], delta=2, msg=f"cover layout overlay {key}")
+                scale = box["width"] / 1920
+                start = (box["x"] + 960 * scale, box["y"] + 760 * scale)
+                page.mouse.move(*start); page.mouse.down()
+                page.mouse.move(start[0] - 60, start[1] - 80, steps=6); page.mouse.up()
+                title = project()["layouts"]["cover-16x9"]["title"]
+                self.assertLess(title["y"], -20)
+                fonts = page.eval_on_selector_all("#layout-font option", "o => o.map(x => x.textContent)")
+                self.assertTrue(any("站酷快乐体" in label for label in fonts), "bundled fonts are offered")
+                page.click("#layout-edit")
+
+                # PNG and JPG are exactly the cover size.
+                for fmt, kind in (("png", "PNG"), ("jpeg", "JPEG")):
+                    page.select_option("#cover-format", fmt)
+                    with page.expect_download() as download_info:
+                        page.click("#cover-export")
+                    target = folder / f"cover.{fmt}"
+                    download_info.value.save_as(target)
+                    with Image.open(target) as image:
+                        self.assertEqual((image.format, image.size), (kind, (1920, 1080)))
+
+                # Back to the lyric video; embed the cover in the MP4.
+                page.click("#mode-video")
+                self.assertEqual(page.evaluate("[preview.width, preview.height]"), [1920, 1080])
+                self.assertFalse(page.is_checked("#cover-embed"), "embedding is off by default")
+                page.check("#cover-embed")
+                with page.expect_download(timeout=120_000) as download_info:
+                    page.click("#export-video")
+                output = folder / "embedded.mp4"
+                download_info.value.save_as(output)
+                browser.close()
+                if FFPROBE:
+                    streams = json.loads(subprocess.run(
+                        [FFPROBE, "-v", "error", "-show_streams", "-of", "json", str(output)],
+                        capture_output=True, text=True, check=True).stdout)["streams"]
+                    pictures = [s for s in streams if s.get("disposition", {}).get("attached_pic")]
+                    self.assertEqual(len(pictures), 1)
+                    self.assertEqual((pictures[0]["width"], pictures[0]["height"]), (1920, 1080))
+        finally:
+            instance.shutdown()
+            instance.server_close()
+        self.assertEqual(errors, [], "JavaScript errors on the page")
+
 
 if __name__ == "__main__":
     unittest.main()

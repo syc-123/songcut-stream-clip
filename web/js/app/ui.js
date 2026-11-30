@@ -7,6 +7,7 @@ import { saveDraft } from "./draft.js";
 import { drawPreview } from "./render.js";
 import { updateTransport } from "./transport.js";
 import { flowBackground, vinylBackground } from "./backgrounds.js";
+import { refreshCoverPanel } from "./cover.js";
 
 const { getVideoPlacement } = window.SongcutVideoFrame;
 const vinylTheme = window.SongcutVinylTheme;
@@ -252,4 +253,5 @@ export function refreshAll() {
   updateVisualControls();
   updateLyricDisplayButtons();
   updateMetadataFields();
+  refreshCoverPanel();
 }

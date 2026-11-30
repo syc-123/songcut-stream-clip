@@ -21,6 +21,8 @@ export const state = {
   lastActiveId: null,
   videoDrag: null,
   videoFrameRequest: 0,
+  /** True while the 视频封面 editor is shown instead of the lyric video. */
+  coverMode: false,
   /** Free-layout editor handle (layout-editor.js). */
   layoutUi: null,
   /** Draw controls in their "playing" state without media (used by tests/parity). */

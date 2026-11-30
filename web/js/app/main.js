@@ -11,6 +11,8 @@ import { renderLyricEditor, bindLyricsEditor } from "./lyrics-editor.js";
 import { bindExport } from "./export.js";
 import { bindPanels } from "./bindings.js";
 import { flowBackground, vinylBackground } from "./backgrounds.js";
+import { bindCover, coverView, setInstalledFonts } from "./cover.js";
+import { updateThemeControls } from "./ui.js";
 
 const layout = window.SongcutLayout;
 layout.setSchema(await (await fetch("layout-schema.json", { cache: "no-cache" })).json());
@@ -18,20 +20,21 @@ layout.setSchema(await (await fetch("layout-schema.json", { cache: "no-cache" })
 state.project = await loadDraft();
 state.layoutUi = layout.attach({
   canvas,
-  getProject: () => state.project,
+  getProject: () => state.coverMode ? coverView() : state.project,
   onChange: () => { drawPreview(); saveDraft(); },
   isLocked: () => !!state.exportState
 });
 
 // Installed fonts for the 字体 option (scanned by the local service; may take a moment).
 fetch("/api/fonts", { cache: "no-store" }).then(response => response.json())
-  .then(value => state.layoutUi.setFonts(value.fonts)).catch(() => {});
+  .then(value => setInstalledFonts(value.fonts)).catch(() => {});
 
 flowBackground.bind();
 vinylBackground.bind();
 bindPanels();
 bindLyricsEditor();
 bindExport();
+bindCover({ drawPreview, restoreTheme: updateThemeControls });
 
 refreshAll();
 renderLyricEditor();

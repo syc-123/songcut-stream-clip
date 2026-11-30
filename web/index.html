@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261130p">
+  <link rel="stylesheet" href="styles.css?v=20261130c">
+  <link rel="stylesheet" href="fonts/fonts.css?v=20261130c">
 </head>
 <body>
   <header class="topbar">
     <div class="brand"><span class="brand-mark">◉</span><div><strong>歌切制作台</strong><small>LYRIC VIDEO STUDIO</small></div></div>
     <div class="top-actions">
+      <div class="mode-switch" role="group" aria-label="制作内容"><button id="mode-video" type="button" aria-pressed="true">歌词视频</button><button id="mode-cover" type="button" aria-pressed="false">视频封面</button></div>
       <label class="theme-picker">主题<select id="theme-select" aria-label="制作台主题"><option value="flow-player">流光播放器</option><option value="vinyl-player">黑胶歌词</option><option value="hydrogen-player">氢音播放器</option><option value="center-record">居中唱片</option><optgroup label="竖屏 9:16"><option value="immersive-lyrics">沉浸歌词</option><option value="turntable-player">唱机</option></optgroup></select></label>
       <label class="button ghost" for="project-import">导入 JSON</label>
       <input id="project-import" type="file" accept=".json,application/json" hidden>
@@ -40,11 +42,59 @@
       <div id="export-status" class="export-status" role="status" aria-live="polite">素材仅送往本机合成服务，不会上传到互联网。</div>
       <button id="cancel-export" class="button cancel hidden" type="button">停止合成</button>
       <p id="export-hint" class="hint">导出 1920×1080 MP4：使用视频画面时为 60 帧，使用音频和封面时为 30 帧。导出期间可以继续浏览，但不能编辑。</p>
+      <label class="embed-cover"><input id="cover-embed" type="checkbox"> 导出视频时把“视频封面”嵌入 MP4（作为文件缩略图）</label>
       <p id="layout-export-note" class="layout-export-note hidden">当前主题使用了自定义排版：导出时按画面中的位置合成，编辑框不会出现在成片中。</p>
     </section>
 
     <aside class="editor" aria-label="内容编辑">
       <div class="editor-header"><span class="eyebrow">CONTENT</span><h2>内容编排</h2><p>导入歌曲，给歌词逐句打点，预览并导出。</p></div>
+
+      <section id="cover-section" class="editor-section cover-section" aria-label="视频封面">
+        <div class="editor-section-title"><span class="number">C</span><h3>视频封面</h3></div>
+        <label class="layout-select-label" for="cover-aspect">封面尺寸<select id="cover-aspect" aria-label="封面尺寸"></select></label>
+
+        <div class="visual-controls-heading"><strong>底图</strong><span>在预览上拖动调整位置，滚轮缩放</span></div>
+        <div class="visual-source-switch" role="group" aria-label="底图来源">
+          <button id="cover-source-image" type="button" aria-pressed="true">上传的图片</button>
+          <button id="cover-source-video" type="button" aria-pressed="false">视频画面</button>
+        </div>
+        <div class="cover-actions">
+          <label class="button ghost" for="cover-image-input">＋ 上传底图</label>
+          <input id="cover-image-input" type="file" accept="image/*" hidden>
+          <button id="cover-use-frame" class="button ghost" type="button">用当前视频画面</button>
+        </div>
+        <p id="cover-source-note" class="field-note"></p>
+        <div class="cover-sliders">
+          <label for="cover-zoom">底图缩放 <output id="cover-zoom-value">100%</output></label>
+          <input id="cover-zoom" type="range" min="1" max="4" step="0.01" value="1">
+          <label for="cover-dim">画面压暗 <output id="cover-dim-value">0%</output></label>
+          <input id="cover-dim" type="range" min="0" max="90" step="1" value="0">
+          <label for="cover-shade">底部渐暗 <output id="cover-shade-value">0%</output></label>
+          <input id="cover-shade" type="range" min="0" max="100" step="1" value="0">
+          <button id="cover-bg-reset" class="button ghost" type="button">重置底图位置和缩放</button>
+        </div>
+
+        <div class="visual-controls-heading"><strong>文字</strong><span>字体、字号和位置在“自由排版”里调</span></div>
+        <label class="full-field">封面歌名 <small>回车换行；留空则用“歌曲名”</small><textarea id="cover-title" rows="2"></textarea></label>
+        <label class="layout-visible-label"><input id="cover-show-artist" type="checkbox" checked>显示歌手</label>
+        <div class="fields two">
+          <label>前缀<input id="cover-artist-prefix" autocomplete="off" maxlength="40"></label>
+          <label>歌手名<input id="cover-artist" autocomplete="off" maxlength="100"></label>
+        </div>
+        <div class="fields cover-extra-field"><label>附加文字 <small>可选，例如“原唱：xxx”或日期</small><input id="cover-extra" autocomplete="off" maxlength="200"></label></div>
+        <label class="layout-visible-label"><input id="cover-frame" type="checkbox">显示装饰线框</label>
+
+        <div class="visual-controls-heading"><strong>文字样式</strong><span>一键套用，之后每项都能再调</span></div>
+        <div id="cover-presets" class="cover-presets" role="group" aria-label="封面文字风格"></div>
+        <label class="layout-select-label" for="cover-style-target">调整对象<select id="cover-style-target" aria-label="调整样式的元素"></select></label>
+        <div id="cover-style-fields" class="cover-style-fields"></div>
+
+        <div class="visual-controls-heading"><strong>导出</strong><span>和预览完全一致</span></div>
+        <div class="cover-actions">
+          <select id="cover-format" aria-label="封面格式"><option value="png">PNG（无损）</option><option value="jpeg">JPG（文件小）</option></select>
+          <button id="cover-export" class="button primary" type="button">导出封面</button>
+        </div>
+      </section>
 
       <section class="editor-section layout-section" aria-label="自由排版">
         <div class="editor-section-title"><span class="number">L</span><h3>自由排版</h3></div>
@@ -208,17 +258,18 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="js/lib/lyric-parser.js?v=20261130p"></script>
-  <script src="js/lib/video-frame.js?v=20261130p"></script>
-  <script src="js/lib/vinyl-theme.js?v=20261130p"></script>
-  <script src="js/lib/hydrogen-theme.js?v=20261130p"></script>
-  <script src="js/lib/center-record.js?v=20261130p"></script>
-  <script src="js/lib/portrait-themes.js?v=20261130p"></script>
-  <script src="js/lib/flow-text-cache.js?v=20261130p"></script>
-  <script src="js/lib/layout-presets.js?v=20261130p"></script>
-  <script src="js/lib/layout-editor.js?v=20261130p"></script>
-  <script src="js/lib/background-timing.js?v=20261130p"></script>
-  <script src="js/lib/lyric-contrast.js?v=20261130p"></script>
-  <script type="module" src="js/app/main.js?v=20261130p"></script>
+  <script src="js/lib/lyric-parser.js?v=20261130c"></script>
+  <script src="js/lib/video-frame.js?v=20261130c"></script>
+  <script src="js/lib/vinyl-theme.js?v=20261130c"></script>
+  <script src="js/lib/hydrogen-theme.js?v=20261130c"></script>
+  <script src="js/lib/center-record.js?v=20261130c"></script>
+  <script src="js/lib/portrait-themes.js?v=20261130c"></script>
+  <script src="js/lib/flow-text-cache.js?v=20261130c"></script>
+  <script src="js/lib/layout-presets.js?v=20261130c"></script>
+  <script src="js/lib/layout-editor.js?v=20261130c"></script>
+  <script src="js/lib/cover-styles.js?v=20261130c"></script>
+  <script src="js/lib/background-timing.js?v=20261130c"></script>
+  <script src="js/lib/lyric-contrast.js?v=20261130c"></script>
+  <script type="module" src="js/app/main.js?v=20261130c"></script>
 </body>
 </html>

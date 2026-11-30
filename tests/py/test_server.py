@@ -115,7 +115,7 @@ class HttpTests(unittest.TestCase):
             fonts = json.loads(data)["fonts"]
             self.assertIsInstance(fonts, list)
             for item in fonts:
-                self.assertEqual(set(item), {"family", "label"})
+                self.assertEqual(set(item), {"family", "label", "bundled"})
 
     def test_rejects_other_origins(self):
         with RunningServer() as running:
