@@ -61,6 +61,9 @@ class SmokeTests(unittest.TestCase):
                 # Free layout: enter edit mode and drag the cover; the layout must change.
                 page.click("#layout-edit")
                 box = page.query_selector("#preview").bounding_box()
+                overlay = page.query_selector("#layout-overlay").bounding_box()
+                for key in ("x", "y", "width", "height"):   # the drag layer must sit exactly on the canvas
+                    self.assertAlmostEqual(overlay[key], box[key], delta=2, msg=f"layout overlay {key}")
                 scale = box["width"] / 1920
                 start = (box["x"] + 300 * scale, box["y"] + 400 * scale)
                 page.mouse.move(*start)
