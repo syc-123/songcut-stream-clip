@@ -39,7 +39,20 @@ def normalize_transform(spec, value):
         font = value.get('font')
         result['font'] = font[:100] if isinstance(font, str) else ''
         sizes = value.get('sizes') if isinstance(value.get('sizes'), dict) else {}
-        result['sizes'] = {key: finite(sizes.get(key), text['size'], 6, 300) for key, text in spec['texts'].items()}
+        # Before an element had options, its saved sizes meant something else (schema "legacySizes").
+        legacy = spec.get('legacySizes', {}) if spec.get('options') and value.get('options') is None else {}
+        result['sizes'] = {}
+        for key, text in spec['texts'].items():
+            saved = finite(sizes.get(key), None, -1e9, 1e9)
+            result['sizes'][key] = finite(saved * legacy.get(key, 1) if saved is not None else None, text['size'], 6, 300)
+    if spec.get('options'):
+        options = value.get('options') if isinstance(value.get('options'), dict) else {}
+        result['options'] = {}
+        for key, option in spec['options'].items():
+            saved = options.get(key)
+            result['options'][key] = ((option['default'] if saved is None else saved is not False)
+                                      if option['type'] == 'boolean'
+                                      else finite(saved, option['default'], option['min'], option['max']))
     return result
 
 def normalize_layout(project):
@@ -67,6 +80,10 @@ def group_box(project, key, layout=None):
 def group_font(project, key, layout=None):
     spec = SCHEMA[theme_of(project)][key]
     return (layout or normalize_layout(project))[key].get('font') or spec.get('font') or 'Microsoft YaHei'
+
+def group_option(project, key, option, layout=None):
+    spec = SCHEMA[theme_of(project)][key]
+    return (layout or normalize_layout(project))[key].get('options', {}).get(option, spec.get('options', {}).get(option, {}).get('default'))
 
 def group_size(project, key, text, layout=None):
     spec = SCHEMA[theme_of(project)][key]

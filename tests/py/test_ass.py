@@ -72,6 +72,17 @@ class AssTests(unittest.TestCase):
         self.assertGreater(ass_size(30), 30 * 1.2)   # every CJK UI font is taller than 1.2 em
         self.assertLess(ass_size(30), 30 * 1.6)
 
+    def test_current_lyric_bold_and_zoom(self):
+        def first_line(options):
+            project = {"theme": "flow-player", "lyrics": LYRICS[:1],
+                       "layouts": {"flow-player": {"lyrics": {"options": options}}}}
+            return next(line for line in ass_text(project, only="lyrics").splitlines() if "第一句歌词" in line)
+        default, plain, big = first_line({}), first_line({"activeBold": False}), first_line({"activeScale": 200})
+        self.assertIn("\\b1", default)
+        self.assertIn("\\b0", plain)
+        size = lambda line: float(re.search(r"\\fs([\d.]+)", line).group(1))
+        self.assertAlmostEqual(size(big) / size(default), 200 / 118, delta=.02)
+
     def test_missing_font_falls_back_to_theme_font(self):
         project = {"theme": "flow-player", "lyrics": LYRICS,
                    "layouts": {"flow-player": {"lyrics": {"font": "这台电脑没有的字体"}}}}

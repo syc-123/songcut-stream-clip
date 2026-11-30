@@ -323,4 +323,6 @@ body[data-theme="flow-player"] #flow-background-controls label.button{display:in
 .layout-values.layout-two{grid-template-columns:1fr 1fr;margin-top:10px}
 #layout-text-fields{margin-top:10px}
 #layout-text-sizes{margin-top:8px}
+#layout-text-options{align-items:end}
+#layout-text-options:empty{display:none}
 #layout-panel [hidden]{display:none!important}

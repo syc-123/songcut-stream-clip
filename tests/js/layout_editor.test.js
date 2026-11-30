@@ -68,3 +68,16 @@ test('custom detection notices size and text changes but not defaults', () => {
  const sized={theme:'flow-player',layouts:editor.normalizeLayouts({'flow-player':{footer:{sizes:{footer:20}}}})};
  assert.equal(editor.hasCustomLayout(sized),true);
 });
+
+test('current lyric options: defaults, bounds and migration of older sizes', () => {
+ const fresh=editor.normalizeLayouts()['flow-player'].lyrics;
+ assert.deepEqual(fresh.options,{activeBold:true,activeScale:118});
+ assert.deepEqual(fresh.sizes,{main:33,translation:18});
+ const old=editor.normalizeLayouts({'flow-player':{lyrics:{sizes:{main:39,translation:21}}}})['flow-player'].lyrics;
+ assert.ok(Math.abs(old.sizes.main-33)<.05 && Math.abs(old.sizes.translation-18)<.05);
+ const set=editor.normalizeLayouts({'flow-player':{lyrics:{sizes:{main:40},options:{activeBold:false,activeScale:999}}}})['flow-player'].lyrics;
+ assert.equal(set.sizes.main,40); assert.equal(set.options.activeBold,false); assert.equal(set.options.activeScale,250);
+ const project={theme:'flow-player',layouts:{'flow-player':{lyrics:set}}};
+ assert.equal(editor.optionOf(project,'lyrics','activeScale'),250);
+ assert.equal(editor.optionOf({theme:'flow-player',layouts:{}},'lyrics','activeBold'),true);
+});

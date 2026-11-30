@@ -57,6 +57,16 @@ class FlowLayoutTests(unittest.TestCase):
         self.assertEqual(group_font(project, "progress"), "Consolas")
         self.assertEqual(group_size(project, "info", "album"), 17)
 
+    def test_current_lyric_options_and_old_sizes(self):
+        fresh = normalize_layout({"theme": "flow-player"})["lyrics"]
+        self.assertEqual(fresh["options"], {"activeBold": True, "activeScale": 118})
+        old = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {"lyrics": {"sizes": {"main": 39}}}}})
+        self.assertAlmostEqual(old["lyrics"]["sizes"]["main"], 33, delta=.05)
+        new = normalize_layout({"theme": "flow-player", "layouts": {"flow-player": {"lyrics": {
+            "sizes": {"main": 39}, "options": {"activeBold": False, "activeScale": 50}}}}})["lyrics"]
+        self.assertEqual(new["sizes"]["main"], 39)
+        self.assertEqual(new["options"], {"activeBold": False, "activeScale": 100})
+
     def test_other_themes_keep_the_simple_transform(self):
         self.assertEqual(normalize_layout({"theme": "vinyl-player"})["cover"], {"x": 0, "y": 0, "scale": 1, "visible": True})
 

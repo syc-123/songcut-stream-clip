@@ -139,12 +139,15 @@ export function drawFlow() {
     const activeProgress = scrolling && selected > 0 ? Math.max(0, Math.min(1, center - selected + 1)) : 1;
     const base = scrolling ? Math.floor(center) : selected;
     const frac = scrolling ? center - base : 0;
-    const mainSize = size("lyrics", "main"), translationSize = size("lyrics", "translation");
+    // Sizes are for the other lines; the current line is enlarged by 当前歌词放大 (%).
+    const zoom = layout.optionOf(project, "lyrics", "activeScale") / 100;
+    const activeWeight = layout.optionOf(project, "lyrics", "activeBold") ? 700 : 400;
+    const activeMain = size("lyrics", "main") * zoom, activeTranslation = size("lyrics", "translation") * zoom;
     const x = b.x + 75, centerY = b.y + b.height / 2 - 20, maxWidth = Math.max(0, b.width - 235);
-    const spacing = 148 * mainSize / 39, translationGap = 17 * mainSize / 39 + translationSize;
+    const spacing = 148 * activeMain / 39, translationGap = 17 * activeMain / 39 + activeTranslation;
     if (!lines.length) {
       ctx.fillStyle = contrast ? contrast.active : palette.empty;
-      ctx.font = font("lyrics", "main", 400, 34 / 39);
+      ctx.font = font("lyrics", "main", 400, zoom * 34 / 39);
       ctx.fillText("导入歌词后，会在这里逐句浮现", x, centerY);
       return;
     }
@@ -159,13 +162,13 @@ export function drawFlow() {
       ctx.globalAlpha = active ? activeProgress : Math.max(.13, 1 - distance * .25);
       ctx.filter = "none";
       ctx.fillStyle = contrast ? (active ? contrast.active : contrast.idle) : (active ? palette.activeText : palette.idleText);
-      ctx.font = font("lyrics", "main", active ? 700 : 600, active ? 1 : 33 / 39);
+      ctx.font = font("lyrics", "main", active ? activeWeight : 600, active ? zoom : 1);
       const lyricText = fitText(line.text || "（空白歌词）", maxWidth);
       if (active) ctx.fillText(lyricText, x, y);
       else flowTextCache.draw(ctx, lyricText, x, y, blur);
       if (line.translation) {
         ctx.fillStyle = contrast ? (active ? contrast.activeTranslation : contrast.idleTranslation) : (active ? palette.activeTranslation : palette.idleTranslation);
-        ctx.font = font("lyrics", "translation", 400, active ? 1 : 18 / 21);
+        ctx.font = font("lyrics", "translation", 400, active ? zoom : 1);
         const translationText = fitText(line.translation, maxWidth);
         if (active) ctx.fillText(translationText, x + 2, y + translationGap);
         else flowTextCache.draw(ctx, translationText, x + 2, y + translationGap, blur);

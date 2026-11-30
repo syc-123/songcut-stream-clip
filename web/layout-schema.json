@@ -45,13 +45,31 @@
         "font": "Microsoft YaHei",
         "texts": {
           "main": {
-            "label": "歌词正文",
-            "size": 39
+            "label": "歌词正文（非当前句）",
+            "size": 33
           },
           "translation": {
-            "label": "翻译 / 副歌词",
-            "size": 21
+            "label": "翻译（非当前句）",
+            "size": 18
           }
+        },
+        "options": {
+          "activeBold": {
+            "label": "当前歌词加粗",
+            "type": "boolean",
+            "default": true
+          },
+          "activeScale": {
+            "label": "当前歌词放大",
+            "type": "percent",
+            "default": 118,
+            "min": 100,
+            "max": 250
+          }
+        },
+        "legacySizes": {
+          "main": 0.8462,
+          "translation": 0.8571
         }
       },
       "progress": {

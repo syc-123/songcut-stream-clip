@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from .common import PALETTES, family_font, fit_text, font_face, font, format_time, parse_time, scroll_center_index, theme_of
-from .layers import flow_progress_geometry, group_box, group_font, group_size, normalize_layout
+from .layers import flow_progress_geometry, group_box, group_font, group_option, group_size, normalize_layout
 from . import hydrogen, center_record
 
 
@@ -234,10 +234,13 @@ def _flow_lyrics_frame(project: dict) -> dict:
     """Area, font and sizes of the 歌词与翻译 element (mirrors the lyrics group in render-flow.js)."""
     layout = normalize_layout(project)
     x, y, w, h = group_box(project, "lyrics", layout)
+    # Sizes are for the other lines; the current line is enlarged by 当前歌词放大 (%).
+    zoom = group_option(project, "lyrics", "activeScale", layout) / 100
     main = group_size(project, "lyrics", "main", layout)
     translation = group_size(project, "lyrics", "translation", layout)
-    return {"x": x + 75, "center": y + h / 2 - 20, "width": max(0, w - 235), "main": main,
-            "translation": translation, "spacing": 148 * main / 39, "gap": 17 * main / 39 + translation,
+    return {"x": x + 75, "center": y + h / 2 - 20, "width": max(0, w - 235), "main": main, "zoom": zoom,
+            "translation": translation, "spacing": 148 * main * zoom / 39, "gap": 17 * main * zoom / 39 + translation * zoom,
+            "bold": group_option(project, "lyrics", "activeBold", layout),
             "family": group_font(project, "lyrics", layout), "clip": _box_clip((x, y, w, h))}
 
 
@@ -255,13 +258,14 @@ def _add_player_lyrics(events: list[str], start_cs: int, end_cs: int, lyrics: li
         distance = abs(index - center)
         opacity = active_progress if active else max(.13, 1 - distance * .25)
         blur = 0 if active else min(5, distance * 1.35)
-        px = frame["main"] * (1 if active else 33 / 39)
+        px = frame["main"] * (frame["zoom"] if active else 1)
+        bold = frame["bold"] if active else True
         color, alpha = colors["active" if active else "idle"]
-        content = fit_text(line.get("text") or "（空白歌词）", family_font(family, max(1, round(px)), True), frame["width"])
-        _text(events, start_cs, end_cs, content, frame["x"], y, px, color, alpha * opacity, bold=True, blur=blur,
+        content = fit_text(line.get("text") or "（空白歌词）", family_font(family, max(1, round(px)), bold), frame["width"])
+        _text(events, start_cs, end_cs, content, frame["x"], y, px, color, alpha * opacity, bold=bold, blur=blur,
               family=family, clip=clip)
         if line.get("translation"):
-            px = frame["translation"] * (1 if active else 18 / 21)
+            px = frame["translation"] * (frame["zoom"] if active else 1)
             color, alpha = colors["active_translation" if active else "idle_translation"]
             translation = fit_text(line["translation"], family_font(family, max(1, round(px))), frame["width"])
             _text(events, start_cs, end_cs, translation, frame["x"] + 2, y + frame["gap"], px, color,
@@ -355,7 +359,7 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
             hint = contrast_colors(contrast[0])["active"] if contrast else (colors["empty"], 1)
             frame = _flow_lyrics_frame(project)
             _text(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", frame["x"], frame["center"],
-                  frame["main"] * 34 / 39, *hint, family=frame["family"], clip=frame["clip"])
+                  frame["main"] * frame["zoom"] * 34 / 39, *hint, family=frame["family"], clip=frame["clip"])
         elif theme == "vinyl-player":
             hint = contrast_colors(contrast[0])["active"] if contrast else ("#ecf3ff", .74)
             _text(events, 0, duration_cs, "导入歌词后，会在这里逐句浮现", 1058, 557, 30, *hint)

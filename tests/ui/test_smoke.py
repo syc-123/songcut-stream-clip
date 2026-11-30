@@ -80,6 +80,31 @@ class SmokeTests(unittest.TestCase):
                 self.assertGreater(cover["x"], 20)
                 self.assertGreater(cover["y"], 10)
                 self.assertNotEqual(page.input_value("#layout-x"), "0")
+
+                # Width / height, font and per-text size controls of the selected element.
+                page.select_option("#layout-group", "info")
+                self.assertTrue(page.is_visible("#layout-width"))
+                page.fill("#layout-width", "420")
+                page.wait_for_function("document.querySelectorAll('#layout-font option').length > 1")
+                font_value = page.eval_on_selector_all("#layout-font option", "o => o[1].value")
+                page.select_option("#layout-font", font_value)
+                page.fill("#layout-text-sizes input[data-text='title']", "30")
+                info = page.evaluate("window.SongcutStudio.project().layouts['flow-player'].info")
+                self.assertEqual((info["width"], info["font"], info["sizes"]["title"]), (420, font_value, 30))
+
+                # Current-lyric options of 歌词与翻译.
+                page.select_option("#layout-group", "lyrics")
+                page.uncheck("#layout-text-options input[data-option='activeBold']")
+                page.fill("#layout-text-options input[data-option='activeScale']", "150")
+                options = page.evaluate("window.SongcutStudio.project().layouts['flow-player'].lyrics.options")
+                self.assertEqual(options, {"activeBold": False, "activeScale": 150})
+
+                # Elements without text have no font controls; controls are part of progress.
+                page.select_option("#layout-group", "cover")
+                self.assertFalse(page.is_visible("#layout-font"))
+                groups = page.eval_on_selector_all("#layout-group option", "o => o.map(x => x.value)")
+                self.assertNotIn("controls", groups)
+                self.assertIn("progress", groups)
                 page.click("#layout-edit")
                 page.click("#play-toggle")
                 page.wait_for_timeout(300)

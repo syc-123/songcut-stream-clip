@@ -171,7 +171,8 @@ class ParityTests(unittest.TestCase):
         family = next((f for f in ("KaiTi", "SimHei", "Noto Serif CJK SC") if f in installed), "")
         custom = {"cover": {"width": 420, "height": 300}, "info": {"y": 30, "width": 440, "height": 120, "font": family,
                                                                      "sizes": {"title": 32, "artist": 22}},
-                  "lyrics": {"width": 1050, "font": family, "sizes": {"main": 48, "translation": 26}},
+                  "lyrics": {"width": 1050, "font": family, "sizes": {"main": 34, "translation": 18},
+                             "options": {"activeBold": False, "activeScale": 150}},
                   "progress": {"y": 40, "width": 460, "height": 200, "sizes": {"current": 24, "remaining": 22}},
                   "footer": {"font": family, "sizes": {"footer": 20}}}
         project = dict(next(projects())[1], layouts={"flow-player": custom})

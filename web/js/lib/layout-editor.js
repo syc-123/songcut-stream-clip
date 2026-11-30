@@ -21,7 +21,20 @@
     if (def.texts) {
       t.font = typeof saved.font === "string" ? saved.font.slice(0, 100) : "";
       t.sizes = {};
-      for (const [key, text] of Object.entries(def.texts)) t.sizes[key] = clamp(finite(saved.sizes?.[key], text.size), 6, 300);
+      // Before an element had options, its saved sizes meant something else (schema "legacySizes").
+      const legacy = def.options && saved.options == null ? def.legacySizes || {} : {};
+      for (const [key, text] of Object.entries(def.texts)) {
+        const value = finite(saved.sizes?.[key], NaN);
+        t.sizes[key] = clamp(Number.isFinite(value) ? value * (legacy[key] || 1) : text.size, 6, 300);
+      }
+    }
+    if (def.options) {
+      t.options = {};
+      for (const [key, option] of Object.entries(def.options)) {
+        const value = saved.options?.[key];
+        t.options[key] = option.type === "boolean" ? (value === undefined ? option.default : value !== false)
+          : clamp(finite(value, option.default), option.min, option.max);
+      }
     }
     return t;
   }
@@ -64,6 +77,10 @@
     return transform(project, id).sizes?.[key] ?? def.texts?.[key]?.size ?? 16;
   }
   /** CSS font string for canvas text in an element's chosen font. */
+  function optionOf(project, id, key) {
+    const def = groups(project.theme)[id] || {};
+    return transform(project, id).options?.[key] ?? def.options?.[key]?.default;
+  }
   function cssFont(project, id, key, weight = 400, scale = 1) {
     const family = fontOf(project, id).replace(/["\\]/g, "");
     const fallback = groups(project.theme)[id]?.font === "Consolas" ? "Consolas, monospace" : "'Microsoft YaHei','Noto Sans CJK SC',sans-serif";
@@ -108,8 +125,8 @@
   function attach({canvas,getProject,onChange,isLocked}) {
     const $=id=>document.getElementById(id), overlay=$("layout-overlay"),toggle=$("layout-edit"), panel=$("layout-panel"), select=$("layout-group");
     const fields={x:$("layout-x"),y:$("layout-y"),scale:$("layout-scale"),visible:$("layout-visible"),width:$("layout-width"),height:$("layout-height")};
-    const sizeFields=$("layout-size-fields"),textFields=$("layout-text-fields"),fontSelect=$("layout-font"),sizesBox=$("layout-text-sizes");
-    let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="",fonts=[],textSignature="",sizeInputs={};
+    const sizeFields=$("layout-size-fields"),textFields=$("layout-text-fields"),fontSelect=$("layout-font"),sizesBox=$("layout-text-sizes"),optionsBox=$("layout-text-options");
+    let selected="cover",lastTheme="",editing=false,drag=null,lastSignature="",fonts=[],textSignature="",sizeInputs={},optionInputs={};
     const presetStore=root.SongcutLayoutPresets.createPresetStore(localStorage,(theme,value)=>normalizeLayouts({[theme]:value})[theme],['flow-player','vinyl-player','hydrogen-player']);
     const presetStatus=$("preset-status"),presetList=$("preset-list");
     const presetMessage=message=>{presetStatus.textContent=message;};
@@ -175,7 +192,7 @@
         const options=[["","默认（"+fontLabel(def.font)+"）"],...fonts.map(f=>[f.family,f.label===f.family?f.family:`${f.label}（${f.family}）`])];
         if(t.font&&!fonts.some(f=>f.family===t.font))options.push([t.font,t.font+"（本机未安装）"]);
         fontSelect.replaceChildren(...options.map(([value,text])=>{const o=document.createElement("option");o.value=value;o.textContent=text;return o;}));
-        sizeInputs={};
+        sizeInputs={};optionInputs={};
         sizesBox.replaceChildren(...Object.entries(def.texts).map(([key,text])=>{
           const label=document.createElement("label"),input=document.createElement("input");
           label.append(text.label+" ",Object.assign(document.createElement("small"),{textContent:"px"}),input);
@@ -186,9 +203,28 @@
           });
           sizeInputs[key]=input;return label;
         }));
+        optionsBox.replaceChildren(...Object.entries(def.options||{}).map(([key,option])=>{
+          const label=document.createElement("label"),input=document.createElement("input");input.dataset.option=key;
+          if(option.type==="boolean"){
+            label.className="layout-visible-label";input.type="checkbox";label.append(input," "+option.label);
+            input.addEventListener("change",()=>{const current=transform(getProject(),selected);update({options:{...current.options,[key]:input.checked}});});
+          } else {
+            Object.assign(input,{type:"number",min:String(option.min),max:String(option.max),step:"1"});
+            label.append(option.label+" ",Object.assign(document.createElement("small"),{textContent:"%"}),input);
+            input.addEventListener("input",()=>{
+              if(input.value===""||!input.validity.valid)return;
+              const current=transform(getProject(),selected);update({options:{...current.options,[key]:Number(input.value)}});
+            });
+          }
+          optionInputs[key]=input;return label;
+        }));
       }
       fontSelect.value=t.font||"";fontSelect.disabled=locked;
       for(const [key,input] of Object.entries(sizeInputs)){input.disabled=locked;if(document.activeElement!==input)input.value=String(t.sizes?.[key]??def.texts[key].size);}
+      for(const [key,input] of Object.entries(optionInputs)){
+        input.disabled=locked;const value=t.options?.[key]??def.options[key].default;
+        if(input.type==="checkbox")input.checked=!!value;else if(document.activeElement!==input)input.value=String(value);
+      }
     }
     /** Installed fonts from the local service: [{family, label}]. */
     function setFonts(list){fonts=Array.isArray(list)?list:[];textSignature="";refresh();}
@@ -237,6 +273,6 @@
     overlay.addEventListener("pointerup",finish);overlay.addEventListener("pointercancel",finish);overlay.addEventListener("lostpointercapture",()=>{drag=null;});
     refresh();return {refresh,setFonts,editing:()=>editing&&Object.keys(groups(getProject().theme)).length>0};
   }
-  const api={setSchema,groups,normalizeLayouts,normalizeTransform,isCustom,hasCustomLayout,transform,box,fontOf,textSize,cssFont,mapPoint,unmapPoint,bounds,hitTest,drawGroup,attach};
+  const api={setSchema,groups,normalizeLayouts,normalizeTransform,isCustom,hasCustomLayout,transform,box,fontOf,textSize,optionOf,cssFont,mapPoint,unmapPoint,bounds,hitTest,drawGroup,attach};
   root.SongcutLayout=api;if(typeof module!=="undefined"&&module.exports)module.exports=api;
 })(typeof window!=="undefined"?window:globalThis);
