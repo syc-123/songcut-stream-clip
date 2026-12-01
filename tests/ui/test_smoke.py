@@ -142,6 +142,17 @@ class SmokeTests(unittest.TestCase):
                         self.assertGreater(page.evaluate("window.SongcutStudio.project().vinylSecondsPerTurn"), 0)
                         page.check("#center-record-still")
 
+                # 沉浸歌词 panel: flowing background (on by default) and 10-bit export (off by default).
+                self.assertTrue(page.is_visible("#immersive-controls"))
+                self.assertTrue(page.is_checked("#immersive-flow"))
+                self.assertFalse(page.is_checked("#immersive-10bit"))
+                page.uncheck("#immersive-flow")
+                page.check("#immersive-10bit")
+                settings = page.evaluate("[window.SongcutStudio.project().immersiveFlow, window.SongcutStudio.project().immersive10bit]")
+                self.assertEqual(settings, [False, True])
+                page.check("#immersive-flow")
+                page.uncheck("#immersive-10bit")
+
                 # Portrait free layout: the drag layer covers the tall canvas and moves the cover.
                 page.fill("#song-footer", "页脚测试")
                 page.click("#layout-edit")

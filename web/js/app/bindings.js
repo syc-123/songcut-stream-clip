@@ -256,6 +256,11 @@ function bindVinylSettings() {
     updateVinylBackgroundControls();
     edited();
   };
+  // 沉浸歌词: flowing background, 10-bit export.
+  el["immersive-flow"].addEventListener("change", () => {
+    project().immersiveFlow = el["immersive-flow"].checked; drawPreview(); saveDraft();
+  });
+  el["immersive-10bit"].addEventListener("change", () => { project().immersive10bit = el["immersive-10bit"].checked; saveDraft(); });
   for (const prefix of ["vinyl", "center-record"]) {
     const id = prefix + "-speed";
     el[id].addEventListener("input", () => {

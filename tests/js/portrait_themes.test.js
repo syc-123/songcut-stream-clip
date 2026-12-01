@@ -41,7 +41,7 @@ function blocks(frame = FRAME) {
 
 test('default areas reproduce the original fixed layout', () => {
   assert.deepEqual([FRAME.x, FRAME.width, FRAME.focus, FRAME.row, FRAME.ascent, FRAME.gap, FRAME.fade],
-    [86, 908, 560, 96, 80, 64, 120]);
+    [86, 908, 560, 96, 80, 64, 160]);
   const progress = P.progressLayout('turntable-player', { x: 71, y: 1580, width: 938, height: 120 }, { current: 34, total: 34 });
   assert.deepEqual([progress.x, progress.width, progress.y, progress.timeBaseline], [83, 914, 1610, 1680]);
   const controls = P.controlsLayout('immersive-lyrics', { x: 220, y: 1680, width: 640, height: 130 });
@@ -70,12 +70,46 @@ test('immersive layout scrolls the current line to the focus and dims the rest',
   const current = layout.blocks.find(b => b.current);
   assert.equal(current.index, 1);
   assert.equal(Math.round(current.top), FRAME.focus);
+  assert.equal(current.active, 1);
   assert.equal(current.blur, 0);
   assert.equal(current.fill, 0.25);
   const past = layout.blocks.find(b => b.index === 0);
   const next = layout.blocks.find(b => b.index === 2);
-  assert.ok(past.alpha < current.alpha && next.alpha < current.alpha);
+  assert.equal(past.active, 0);
+  assert.equal(past.fill, 1, 'sung lines stay filled');
   assert.ok(past.blur > 0 && next.blur > 0);
+  assert.ok(next.dimAlpha > past.dimAlpha, 'coming lines are brighter than sung ones');
+});
+
+test('lines cross-fade their brightness and blur over 0.3 s after a new line starts', () => {
+  const b = blocks();
+  const at = seconds => P.immersiveLayout(b, seconds, 10, FRAME).blocks;
+  const old = seconds => at(seconds).find(block => block.index === 0);
+  const fresh = seconds => at(seconds).find(block => block.index === 1);
+  assert.equal(old(1.99).active, 1);
+  assert.ok(old(2.1).active > 0 && old(2.1).active < 1, 'the old line fades out of the current layer');
+  assert.ok(fresh(2.1).active > 0 && fresh(2.1).active < 1, 'the new line fades in');
+  assert.ok(old(2.1).blur > 0 && old(2.1).blur < 5);
+  assert.equal(old(2 + P.CROSSFADE).active, 0);
+  assert.equal(old(2 + P.CROSSFADE).blur, 5);
+  assert.equal(fresh(2 + P.CROSSFADE).active, 1);
+});
+
+test('the dim layer is feathered per pixel at the area edges', () => {
+  assert.equal(P.lyricsMask(FRAME, FRAME.clipTop - 1), 0);
+  assert.equal(P.lyricsMask(FRAME, FRAME.clipTop + FRAME.fade / 2), 0.5);
+  assert.equal(P.lyricsMask(FRAME, (FRAME.clipTop + FRAME.clipBottom) / 2), 1);
+  assert.equal(P.lyricsMask(FRAME, FRAME.clipBottom), 0);
+});
+
+test('the flowing background is smooth, moves with time and stays inside the colours', () => {
+  const colors = [[20, 40, 90], [120, 60, 140], [60, 30, 40]];
+  const a = P.fluidColor(colors, 0.5, 0.5, 0), b = P.fluidColor(colors, 0.5, 0.5, 20);
+  assert.notDeepEqual(a.map(Math.round), b.map(Math.round), 'it flows');
+  const step = P.fluidColor(colors, 0.5, 0.5 + 1 / 1920, 0);
+  assert.ok(a.every((value, i) => Math.abs(value - step[i]) < 0.5), 'no visible step between neighbouring rows');
+  for (const value of a) assert.ok(value >= 0 && value <= 140 * P.FLUID_SHADE);
+  assert.deepEqual(P.dimTint([[0, 0, 0], [100, 0, 200], [0, 0, 0]]), [196, 158, 234]);
 });
 
 test('immersive scroll eases over 0.3 s between lines', () => {

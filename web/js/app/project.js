@@ -35,6 +35,9 @@ export function blankProject() {
     vinylBackgroundColors: [...vinylTheme.DEFAULT_GRADIENT],
     vinylBackgroundData: "",
     vinylSecondsPerTurn: 40,
+    /** 沉浸歌词: slowly flowing background; 10-bit H.264 export. */
+    immersiveFlow: true,
+    immersive10bit: false,
     ...hydrogenTheme.normalizeSettings(),
     theme: DEFAULT_THEME
   };
@@ -86,6 +89,8 @@ export function normalizeProject(input) {
     }));
   }
   base.cover = window.SongcutCover.normalizeCover(value.cover);
+  base.immersiveFlow = value.immersiveFlow !== false;
+  base.immersive10bit = value.immersive10bit === true;
   return base;
 }
 

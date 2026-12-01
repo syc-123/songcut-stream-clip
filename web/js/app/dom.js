@@ -11,6 +11,7 @@ export const coverFrame = { x: 92, y: 145, size: 643 };
 const ids = [
   "project-import", "project-save", "export-png", "export-video", "shutdown-studio", "theme-select",
   "center-record-controls", "center-record-title", "center-record-speed", "center-record-speed-value", "media-input",
+  "immersive-controls", "immersive-flow", "immersive-10bit",
   "hydrogen-background-controls", "hydrogen-appearance", "hydrogen-brightness", "hydrogen-brightness-value",
   "hydrogen-gradient-strength", "hydrogen-gradient-strength-value",
   "video-input", "video-name", "cover-input", "media-name", "cover-name", "song-title", "song-artist",

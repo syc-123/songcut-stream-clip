@@ -14,11 +14,39 @@ const hydrogenTheme = window.SongcutHydrogenTheme;
 const vinylTheme = window.SongcutVinylTheme;
 const W = P.SIZE.width, H = P.SIZE.height;
 
-const backdrop = document.createElement("canvas");
-backdrop.width = W / 2;
-backdrop.height = H / 2;
-const backdropCtx = backdrop.getContext("2d");
-let backdropKey = "";
+// 沉浸歌词 background: the flowing colour field (P.fluidColor) at 1/12 size, scaled up,
+// then the blurred cover (when the cover is the picture source) and a faint dither.
+const field = document.createElement("canvas");
+field.width = P.FLUID_SIZE.width;
+field.height = P.FLUID_SIZE.height;
+const fieldCtx = field.getContext("2d");
+const fieldPixels = fieldCtx.createImageData(field.width, field.height);
+let fieldKey = "";
+
+const blurredCover = document.createElement("canvas");
+blurredCover.width = W / 2;
+blurredCover.height = H / 2;
+let blurredKey = "";
+
+// About ±1.5 levels of zero-mean noise ("overlay" with values around middle grey) breaks the
+// 8-bit steps of the slow gradient; the export dithers the same way.
+const noise = document.createElement("canvas");
+noise.width = noise.height = 128;
+{
+  const n = noise.getContext("2d"), data = n.createImageData(128, 128);
+  for (let i = 0; i < data.data.length; i += 4) {
+    const value = Math.random() < 0.5 ? 120 : 136;
+    data.data[i] = data.data[i + 1] = data.data[i + 2] = value; data.data[i + 3] = 255;
+  }
+  n.putImageData(data, 0, 0);
+}
+
+// Off-screen layer for the non-current lyrics: drawn in the background tint and blurred,
+// then feathered per pixel at the lyric area's edges (the export masks that layer's alpha).
+const dimLayer = document.createElement("canvas");
+dimLayer.width = W;
+dimLayer.height = H;
+const dimCtx = dimLayer.getContext("2d");
 
 const rgb = hex => hex.slice(1).match(/../g).map(value => parseInt(value, 16));
 const mix = (a, b, f) => a.map((v, i) => Math.round(v + (b[i] - v) * f));
@@ -26,31 +54,56 @@ const css = (color, alpha = 1) => `rgba(${color.join(",")},${alpha})`;
 const sizesOf = (project, id) => Object.fromEntries(Object.keys(layout.groups(project.theme)[id]?.texts || {})
   .map(key => [key, layout.textSize(project, id, key)]));
 const fontFor = (project, id, key, weight = 400, scale = 1) => layout.cssFont(project, id, key, weight, scale);
+const immersiveColors = project => hydrogenTheme.displayColors({ ...project, hydrogenAppearance: "dark" }).map(rgb);
 
 /** Cover image used for the blurred backdrop (none while the video is the picture source). */
 function backdropImage() {
   return !videoIsSelected() && state.coverImage ? state.coverImage : null;
 }
 
-function drawImmersiveBackdrop(project) {
-  const colors = hydrogenTheme.displayColors({ ...project, hydrogenAppearance: "dark" });
+function drawImmersiveBackdrop(project, seconds) {
+  const colors = immersiveColors(project);
+  const t = project.immersiveFlow === false ? 0 : seconds;
+  const key = JSON.stringify([colors, project.immersiveFlow === false ? 0 : Math.round(t * 30)]);
+  if (key !== fieldKey) {
+    fieldKey = key;
+    const { width, height } = field, data = fieldPixels.data;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const color = P.fluidColor(colors, (x + 0.5) / width, (y + 0.5) / height, t);
+        const i = (y * width + x) * 4;
+        data[i] = color[0]; data[i + 1] = color[1]; data[i + 2] = color[2]; data[i + 3] = 255;
+      }
+    }
+    fieldCtx.putImageData(fieldPixels, 0, 0);
+  }
+  ctx.save();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(field, 0, 0, W, H);
   const image = backdropImage();
-  const key = JSON.stringify([colors, image?.src?.length || 0, image?.src?.slice(-64) || ""]);
-  if (key !== backdropKey) {
-    backdropKey = key;
-    const b = backdropCtx, w = backdrop.width, h = backdrop.height;
-    const gradient = b.createLinearGradient(0, 0, 0, h);
-    gradient.addColorStop(0, colors[0]); gradient.addColorStop(.55, colors[1]); gradient.addColorStop(1, colors[2]);
-    b.fillStyle = gradient; b.fillRect(0, 0, w, h);
-    if (image) {
+  if (image) {
+    const coverKey = `${image.src.length}:${image.src.slice(-64)}`;
+    if (coverKey !== blurredKey) {
+      blurredKey = coverKey;
+      const b = blurredCover.getContext("2d"), w = blurredCover.width, h = blurredCover.height;
       const sw = image.naturalWidth, sh = image.naturalHeight, k = Math.max(w / sw, h / sh);
-      b.save(); b.globalAlpha = .45; b.filter = "blur(40px)";   // 80 px at full size
+      b.clearRect(0, 0, w, h);
+      b.save(); b.filter = "blur(40px)";   // 80 px at full size
       b.drawImage(image, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
       b.restore();
+      b.globalCompositeOperation = "source-atop";   // darkened like the field (P.FLUID_SHADE)
+      b.fillStyle = `rgba(0,0,0,${1 - P.FLUID_SHADE})`;
+      b.fillRect(0, 0, w, h);
+      b.globalCompositeOperation = "source-over";
     }
-    b.fillStyle = "rgba(0,0,0,.18)"; b.fillRect(0, 0, w, h);
+    ctx.globalAlpha = .45;
+    ctx.drawImage(blurredCover, 0, 0, W, H);
   }
-  ctx.drawImage(backdrop, 0, 0, W, H);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "overlay";
+  ctx.fillStyle = ctx.createPattern(noise, "repeat");
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
 }
 
 /** The cover in a width x height area: centre of the square picture, rounded corners. */
@@ -102,7 +155,7 @@ export function drawImmersive() {
   const project = state.project;
   const now = state.currentTime, total = mediaDuration();
   ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.globalAlpha = 1; ctx.filter = "none";
-  drawImmersiveBackdrop(project);
+  drawImmersiveBackdrop(project, now);
 
   layout.drawGroup(ctx, project, "cover", b => {
     ctx.save();
@@ -125,32 +178,57 @@ export function drawImmersive() {
       ctx.fillStyle = "rgba(255,255,255,.5)"; ctx.font = idleFont;
       ctx.fillText(fitText("导入歌词后，会在这里逐句显示", L.width), L.x, L.focus + L.ascent);
     }
+    const tint = css(P.dimTint(immersiveColors(project)));
+    const d = dimCtx;
+    d.setTransform(1, 0, 0, 1, 0, 0);
+    d.clearRect(0, 0, W, H);
+    d.textAlign = "left"; d.textBaseline = "alphabetic";
     const blocks = P.immersiveBlocks(lines, parseTime, measure(activeFont), measure(translationFont), hydrogenTheme.wrapText, L);
     for (const block of P.immersiveLayout(blocks, now, total, L).blocks) {
-      ctx.font = block.current ? activeFont : idleFont;
-      const fills = block.current ? P.rowFills(block.rows.map(row => ctx.measureText(row).width), block.fill) : [];
-      block.rows.forEach((row, r) => {
-        const baseline = block.top + L.ascent + r * L.row;
-        ctx.globalAlpha = block.alpha;
-        if (block.current) {
-          ctx.filter = "none";
+      const translationY = block.top + block.rows.length * L.row + L.translationOffset;
+      // Current share: grey row + white word fill, faded near the area's edges.
+      if (block.active > 0.001) {
+        ctx.font = activeFont;
+        const fills = P.rowFills(block.rows.map(row => ctx.measureText(row).width), block.fill);
+        const alpha = block.active * block.edge;
+        block.rows.forEach((row, r) => {
+          const baseline = block.top + L.ascent + r * L.row;
+          ctx.globalAlpha = alpha;
           ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.fillText(row, L.x, baseline);
           if (fills[r] > 0) {
             ctx.save(); ctx.beginPath(); ctx.rect(L.x, block.top + r * L.row, fills[r], L.row); ctx.clip();
             ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline); ctx.restore();
           }
-        } else {
-          ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
-          ctx.fillStyle = "#ffffff"; ctx.fillText(row, L.x, baseline);
+        });
+        if (block.translation) {
+          ctx.globalAlpha = alpha; ctx.font = translationFont; ctx.fillStyle = "rgba(255,255,255,.7)";
+          ctx.fillText(block.translation, L.x, translationY);
         }
-      });
-      if (block.translation) {
-        ctx.font = translationFont; ctx.fillStyle = "rgba(255,255,255,.7)";
-        ctx.filter = block.blur ? `blur(${block.blur}px)` : "none";
-        ctx.fillText(block.translation, L.x, block.top + block.rows.length * L.row + L.translationOffset);
+      }
+      // Dim share: background-tinted, blurred, on the additive layer.
+      const dim = (1 - block.active) * block.dimAlpha;
+      if (dim > 0.001) {
+        d.globalAlpha = dim; d.fillStyle = tint;
+        d.filter = block.blur > 0.05 ? `blur(${block.blur}px)` : "none";
+        d.font = idleFont;
+        block.rows.forEach((row, r) => d.fillText(row, L.x, block.top + L.ascent + r * L.row));
+        if (block.translation) { d.font = translationFont; d.fillText(block.translation, L.x, translationY); }
       }
     }
     ctx.globalAlpha = 1; ctx.filter = "none";
+    d.globalAlpha = 1; d.filter = "none";
+    // Feather the dim layer per pixel at the top / bottom of the area, then draw it.
+    const feather = d.createLinearGradient(0, L.clipTop, 0, L.clipBottom);
+    const span = L.clipBottom - L.clipTop, f = Math.min(0.5, L.fade / span);
+    feather.addColorStop(0, "rgba(0,0,0,0)"); feather.addColorStop(f, "rgba(0,0,0,1)");
+    feather.addColorStop(1 - f, "rgba(0,0,0,1)"); feather.addColorStop(1, "rgba(0,0,0,0)");
+    d.globalCompositeOperation = "destination-in";
+    d.fillStyle = feather; d.fillRect(0, L.clipTop, W, span);
+    d.globalCompositeOperation = "destination-out";
+    d.fillStyle = "#000";
+    d.fillRect(0, 0, W, L.clipTop); d.fillRect(0, L.clipBottom, W, H - L.clipBottom);
+    d.globalCompositeOperation = "source-over";
+    ctx.drawImage(dimLayer, 0, 0);
   });
 
   layout.drawGroup(ctx, project, "progress", b => {

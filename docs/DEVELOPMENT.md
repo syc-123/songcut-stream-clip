@@ -108,6 +108,13 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 
 字体列表来自 `GET /api/fonts`（`common.system_fonts()` 扫描 Windows 字体目录）。导出时把选中的字体文件复制到任务目录的 `fonts/`，通过 `ass=...:fontsdir=fonts` 交给 libass。
 
+## 沉浸歌词的背景和歌词层
+
+- 背景是缓慢流动的色块（`fluidColor` / `fluid_color`，参数在 `FLUID_BLOBS`）。导出时 FFmpeg 用 `geq` 在 45×80、15 fps、16 位精度下算出同一个公式（`portrait.fluid_geq`，有测试逐像素比对），放大后转成 YUV 时自动抖动。注意：16 位转 RGB **不会**抖动，所以 8 位流程是 `gbrp16 → yuv444p → rgba`。预览则在小画布上算同一公式，再叠一层零均值的细噪点。
+- 编码：这个主题用 CRF 16 和 `aq-mode=3`；勾选 10-bit 时整条合成链用 `yuv444p10`，输出 `yuv420p10le`（High 10）。
+- 歌词分两层：当前句一层（`layout-lyrics.ass`，和以前一样）；其他句另一层（`layout-lyrics-dim.ass`），用背景色调（`dimTint`）并加模糊。这一层的透明度乘上 `layout-lyrics-mask.png`，在歌词区域上下边缘逐像素淡出。它总是模糊的，所以在一半尺寸下渲染，只裁出歌词区域放大叠加。libass 的 `\blur` 按输出像素算，所以这个文件里的模糊值减半。
+- 换句时 `immersiveLayout` 给每句一个 `active`（0…1），在 0.3 秒内从上一状态过渡到新状态：`active` 部分画在当前层，其余部分画在暗层。
+
 ## 视频封面
 
 封面完全在浏览器里绘制：预览和导出的 PNG / JPG 用的是同一个 `drawCoverTo()`，所以不需要 Python 那一套和一致性测试。

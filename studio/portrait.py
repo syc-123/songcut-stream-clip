@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from functools import lru_cache
 
-from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageOps
+from PIL import ImageChops, Image, ImageColor, ImageDraw, ImageFilter, ImageOps
 
 from . import hydrogen
 
@@ -60,7 +60,7 @@ def lyric_frame(theme: str, box, sizes: dict, options: dict | None = None) -> di
     return {"x": x + 20, "width": max(0, w - 40), "clipTop": y, "clipBottom": y + h, "focus": y + h * 200 / 1080,
             "size": main, "activeSize": active, "row": active * 96 / 76, "ascent": active * 80 / 76,
             "maxRows": MAX_ROWS, "translationSize": translation, "translationRow": translation * 54 / 38,
-            "translationOffset": translation * 44 / 38, "gap": main * 64 / 76 * spacing, "fade": min(120, h / 4)}
+            "translationOffset": translation * 44 / 38, "gap": main * 64 / 76 * spacing, "fade": min(160, h / 4)}
 
 
 def progress_layout(theme: str, box, sizes: dict) -> dict:
@@ -124,14 +124,34 @@ def immersive_blocks(lines, parse_time, measure_main, measure_translation, frame
     return blocks
 
 
+CROSSFADE = 0.3   # seconds the brightness / blur of lines take to change after a new line starts
+
+
+def dim_alpha(distance: int) -> float:
+    return 0.3 if distance < 0 else max(0.28, 0.5 - 0.06 * (distance - 1))
+
+
+def dim_blur(distance: int) -> float:
+    return 5 if distance < 0 else min(10, 2 + 2.5 * (distance - 1))
+
+
+def line_state(index: int, selected: int) -> dict:
+    if index == selected:
+        return {"active": 1.0, "alpha": dim_alpha(1), "blur": 0.0}
+    distance = index + 1 if selected < 0 else index - selected
+    return {"active": 0.0, "alpha": dim_alpha(distance), "blur": dim_blur(distance)}
+
+
 def immersive_layout(blocks, seconds: float, duration: float, frame: dict) -> dict:
-    selected, start, origin, target = -1, 0.0, 0.0, 0.0
+    """Mirror of immersiveLayout (portrait-themes.js): scroll, cross-fade, word fill."""
+    selected, previous, start, origin, target = -1, -1, 0.0, 0.0, 0.0
     for block in blocks:
         if block["time"] > seconds + 0.02:
             break
         origin += (target - origin) * ease((block["time"] - start) / 0.3)
-        target, start, selected = block["offset"], block["time"], block["index"]
+        target, start, previous, selected = block["offset"], block["time"], selected, block["index"]
     anchor = origin + (target - origin) * ease((seconds - start) / 0.3)
+    mixing = 1.0 if selected < 0 else ease((seconds - start) / CROSSFADE)
     times = [block["time"] for block in blocks]
     visible = []
     for block in blocks:
@@ -140,13 +160,80 @@ def immersive_layout(blocks, seconds: float, duration: float, frame: dict) -> di
             continue
         center = top + block["height"] / 2
         edge = max(0.0, min(1.0, (center - frame["clipTop"]) / frame["fade"], (frame["clipBottom"] - center) / frame["fade"]))
-        distance = block["index"] - selected
-        current = distance == 0
-        alpha = edge * (1 if current else 0.22 if distance < 0 else max(0.2, 0.42 - 0.05 * (distance - 1)))
-        blur = 0 if current else 5 if distance < 0 else min(10, 2 + 2.5 * (distance - 1))
-        visible.append({**block, "top": top, "alpha": alpha, "blur": blur, "current": current,
-                        "fill": line_fill(times, block["index"], seconds, duration) if current else 0.0})
+        before, after = line_state(block["index"], previous), line_state(block["index"], selected)
+        lerp = lambda key: before[key] + (after[key] - before[key]) * mixing
+        index = block["index"]
+        fill = (line_fill(times, index, seconds, duration) if index == selected else 1.0) if index <= selected else 0.0
+        visible.append({**block, "top": top, "edge": edge, "active": lerp("active"), "dimAlpha": lerp("alpha"),
+                        "blur": lerp("blur"), "current": index == selected, "fill": fill})
     return {"selected": selected, "anchor": anchor, "blocks": visible}
+
+
+def lyrics_mask(frame: dict) -> Image.Image:
+    """Opacity of the dim lyric layer: feathered at the top / bottom of the lyric area (lyricsMask)."""
+    column = Image.new("L", (1, HEIGHT))
+    for y in range(HEIGHT):
+        centre = y + 0.5
+        if frame["clipTop"] <= centre < frame["clipBottom"]:
+            value = min(1.0, (centre - frame["clipTop"]) / frame["fade"], (frame["clipBottom"] - centre) / frame["fade"])
+            column.putpixel((0, y), round(255 * max(0.0, value)))
+    return column.resize((WIDTH, HEIGHT), Image.Resampling.NEAREST)
+
+
+# ---- 沉浸歌词 background: slowly flowing colour field (fluidColor in portrait-themes.js) ----
+FLUID_BLOBS = [
+    {"color": 0, "cx": 0.2, "ax": 0.18, "fx": 0.21, "px": 0, "cy": 0.15, "ay": 0.1, "fy": 0.17, "py": 0, "r": 0.38, "k": 2.2},
+    {"color": 1, "cx": 0.8, "ax": 0.16, "fx": 0.13, "px": 1, "cy": 0.5, "ay": 0.14, "fy": 0.11, "py": 0.5, "r": 0.42, "k": 2},
+    {"color": 2, "cx": 0.3, "ax": 0.2, "fx": 0.09, "px": 2, "cy": 0.88, "ay": 0.08, "fy": 0.19, "py": 1, "r": 0.4, "k": 2.2},
+    {"color": 1, "cx": 0.25, "ax": 0.12, "fx": 0.16, "px": 3, "cy": 0.55, "ay": 0.16, "fy": 0.07, "py": 2, "r": 0.3, "k": 1.2},
+]
+FLUID_SHADE = 0.82
+FLUID_SIZE = (45, 80)   # 1/24 size: the field has no fine detail
+FLUID_FPS = 15
+
+
+def immersive_colors(project: dict) -> list[tuple]:
+    return [_rgb(c) for c in hydrogen.display_colors({**project, "hydrogenAppearance": "dark"})]
+
+
+def fluid_color(colors, u: float, v: float, t: float) -> list[float]:
+    base = [(colors[0][i] + colors[2][i]) / 2 * 0.7 for i in range(3)]
+    total, weights = list(base), 1.0
+    for blob in FLUID_BLOBS:
+        x = blob["cx"] + blob["ax"] * math.sin(blob["fx"] * t + blob["px"])
+        y = blob["cy"] + blob["ay"] * math.cos(blob["fy"] * t + blob["py"])
+        dx, dy = (u - x) * WIDTH / HEIGHT, v - y
+        weight = blob["k"] * math.exp(-(dx * dx + dy * dy) / (blob["r"] ** 2))
+        weights += weight
+        for i in range(3):
+            total[i] += weight * colors[blob["color"]][i]
+    return [value / weights * FLUID_SHADE for value in total]
+
+
+def fluid_geq(colors, flowing: bool) -> str:
+    """FFmpeg geq filter computing fluid_color on a 16-bit frame of FLUID_SIZE (X, Y, W, H, T)."""
+    t = "T" if flowing else "0"
+    weights = []
+    for i, blob in enumerate(FLUID_BLOBS, start=1):
+        x = f"({blob['cx']}+{blob['ax']}*sin({blob['fx']}*{t}+{blob['px']}))"
+        y = f"({blob['cy']}+{blob['ay']}*cos({blob['fy']}*{t}+{blob['py']}))"
+        dx = f"(((X+0.5)/W-{x})*{WIDTH / HEIGHT:.6f})"
+        dy = f"((Y+0.5)/H-{y})"
+        weights.append(f"st({i},{blob['k']}*exp(-({dx}*{dx}+{dy}*{dy})/{blob['r'] ** 2:.6f}))")
+    prefix = ";".join(weights) + ";"
+    total = "(1+" + "+".join(f"ld({i})" for i in range(1, len(FLUID_BLOBS) + 1)) + ")"
+    scale = 65535 / 255 * FLUID_SHADE
+    planes = {}
+    for channel, name in ((0, "r"), (1, "g"), (2, "b")):
+        base = (colors[0][channel] + colors[2][channel]) / 2 * 0.7
+        mix = "+".join(f"ld({i})*{colors[blob['color']][channel]}" for i, blob in enumerate(FLUID_BLOBS, start=1))
+        planes[name] = f"{prefix}({base:.4f}+{mix})/{total}*{scale:.6f}"
+    return "geq=" + ":".join(f"{name}='{expression}'" for name, expression in planes.items())
+
+
+def dim_tint(colors) -> tuple:
+    """Colour of non-current lyrics: the background's middle colour, lifted towards white."""
+    return tuple(round(value + (255 - value) * 0.62) for value in colors[1][:3])
 
 
 def row_fills(widths: list[float], fill: float) -> list[float]:
@@ -181,15 +268,18 @@ def _vertical_gradient(stops: list[tuple[float, tuple]], width=WIDTH, height=HEI
 
 def background(theme: str, project: dict, use_video: bool, cover) -> Image.Image:
     if theme == "immersive-lyrics":
-        colors = [_rgb(c) for c in hydrogen.display_colors({**project, "hydrogenAppearance": "dark"})]
-        image = _vertical_gradient([(0, colors[0]), (.55, colors[1]), (1, colors[2])])
+        # The colour field itself is computed by FFmpeg in 16 bits (fluid_geq); this layer only
+        # holds the blurred cover on top of it, darkened like the field, with a faint dither.
+        image = Image.new("RGBA", (WIDTH, HEIGHT))
         if cover is not None and not use_video:
             # The preview blurs a half-size copy by 40 px: 80 px at full size.
-            small = ImageOps.fit(cover.convert("RGBA"), (WIDTH // 2, HEIGHT // 2), Image.Resampling.LANCZOS)
+            small = ImageOps.fit(cover.convert("RGB"), (WIDTH // 2, HEIGHT // 2), Image.Resampling.LANCZOS)
             blurred = small.filter(ImageFilter.GaussianBlur(40)).resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+            blurred = blurred.point(lambda value: value * FLUID_SHADE)
+            noise = Image.effect_noise((WIDTH, HEIGHT), 0.7).point(lambda value: 128 + round((value - 128)))
+            blurred = Image.merge("RGB", [ImageChops.add(band, noise, 1, -128) for band in blurred.split()])
             blurred.putalpha(round(255 * .45))
-            image.alpha_composite(blurred)
-        image.alpha_composite(Image.new("RGBA", (WIDTH, HEIGHT), (0, 0, 0, round(255 * .18))))
+            image = blurred
         return image
     tint = _mix(_rgb(hydrogen.normalize_settings(project)["hydrogenBackgroundColors"][2]), (255, 255, 255), .5)
     return _vertical_gradient([(0, (247, 247, 248)), (.5, (242, 241, 240)), (1, tint)])

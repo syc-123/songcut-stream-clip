@@ -19,8 +19,10 @@ from PIL import Image, ImageDraw
 from .ass import write_alpha_ass, write_ass
 from .common import canvas_size, font_face, theme_of, vinyl_seconds_per_turn
 from .contrast import background_blur, sample_background_groups
+from . import portrait
 from .portrait import COVER_RADIUS
-from .layers import SCHEMA, LayoutRenderer, ambient_blur, clip_to_box, group_box, normalize_layout, transform_layer
+from .layers import (SCHEMA, LayoutRenderer, ambient_blur, clip_to_box, group_box, group_option, group_size,
+                     normalize_layout, transform_layer)
 
 VIDEO_FPS = 60   # source video drives the cover: keep its motion smooth
 STILL_FPS = 30   # audio + cover: only ASS and the rotating record move
@@ -79,6 +81,20 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
         source = write_ass(project, job["duration"], path / f"layout-{key}.ass", only=key,
                            contrast=contrast if key == "lyrics" else None)
         write_alpha_ass(source, path / f"layout-{key}-alpha.ass")
+    immersive = None
+    if theme == "immersive-lyrics":
+        # Non-current lines: their own ASS layer, feathered at the area's edges by a mask.
+        dim = write_ass(project, job["duration"], path / "layout-lyrics-dim.ass", only="lyrics-dim")
+        write_alpha_ass(dim, path / "layout-lyrics-dim-alpha.ass")
+        sizes = {text: group_size(project, "lyrics", text, layout) for text in SCHEMA[theme]["lyrics"]["texts"]}
+        options = {name: group_option(project, "lyrics", name, layout) for name in ("activeScale", "lineSpacing")}
+        frame = portrait.lyric_frame(theme, group_box(project, "lyrics", layout), sizes, options)
+        portrait.lyrics_mask(frame).save(path / "layout-lyrics-mask.png")
+        lyrics_box = group_box(project, "lyrics", layout)
+        immersive = {"geq": portrait.fluid_geq(portrait.immersive_colors(project), project.get("immersiveFlow") is not False),
+                     "ten_bit": project.get("immersive10bit") is True,
+                     "backdrop": renderer.background.getchannel("A").getbbox() is not None,
+                     "lyrics_box": lyrics_box}
 
     dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ROTATING_COVER))
     box = None
@@ -152,7 +168,7 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
     flush()
     fonts = copy_fonts(project, layout, path / "fonts")
     return {"layout": layout, "bounds": bounds, "layers": batches, "cover_box": box, "fonts": fonts,
-            "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups)}
+            "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups), "immersive": immersive}
 
 
 def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
@@ -176,6 +192,11 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     for key, name in assets["layers"].items():
         inputs[key] = index; index += 1
         cmd += [*loop, str(path / name)]
+    immersive = assets.get("immersive")
+    ten_bit = bool(immersive and immersive["ten_bit"])
+    if immersive:
+        inputs["lyrics_mask"] = index; index += 1
+        cmd += [*loop, str(path / "layout-lyrics-mask.png")]
     if assets["dynamic_cover"]:
         inputs["mask"] = index; index += 1
         cmd += [*loop, str(path / "layout-cover-mask.png")]
@@ -199,6 +220,21 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
                      "scale=960:540:force_original_aspect_ratio=increase:flags=bilinear,crop=960:540,"
                      f"{blur_filter}scale=1920:1080:flags=bilinear,eq=saturation=0.75[ambient]")
         graph.append("[ambient][0:v]overlay=0:0:format=auto[base0]")
+    elif immersive:
+        # 沉浸歌词: the colour field in 16 bits at 1/24 size and 15 fps, scaled up smoothly.
+        # 8-bit output: converting to YUV dithers it (RGB conversions would not), so the slow
+        # gradient has no visible steps; 10-bit output keeps the precision all the way.
+        fw, fh = portrait.FLUID_SIZE
+        # Conversions run before fps= duplicates the 15 fps frames up to the output rate.
+        graph.append(f"color=c=black:s={fw}x{fh}:r={portrait.FLUID_FPS}:d={duration:.6f},format=gbrp16le,"
+                     f"{immersive['geq']},scale={canvas_w}:{canvas_h}:flags=bicubic,"
+                     + ("format=yuv444p10le" if ten_bit else "format=yuv444p,format=rgba") + f",fps={fps}[field]")
+        if immersive["backdrop"]:   # the blurred cover over the field
+            graph.append(f"[field][0:v]overlay=0:0:format={'yuv444p10' if ten_bit else 'auto'}[base0]")
+        else:
+            graph.append("[field]null[base0]")
+        if assets["dynamic_cover"] and job["use_video"]:
+            graph.append("[1:v]null[cover_src]")
     else:
         graph.append("[0:v]format=rgba[base0]")
         if assets["dynamic_cover"] and job["use_video"]:
@@ -223,20 +259,49 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
 
     state = {"current": "base0", "counter": 0}
 
+    overlay_format = "yuv444p10" if ten_bit else "auto"
+
     def overlay(layer: str, x: int = 0, y: int = 0) -> None:
         state["counter"] += 1
         out = f"base{state['counter']}"
-        graph.append(f"[{state['current']}][{layer}]overlay={x}:{y}:format=auto:eof_action=repeat[{out}]")
+        graph.append(f"[{state['current']}][{layer}]overlay={x}:{y}:format={overlay_format}:eof_action=repeat[{out}]")
         state["current"] = out
 
-    def add_ass(key: str) -> None:
+    def placement(key: str) -> tuple[int, int, int, int]:
+        """Size and position of a full-canvas layer after the element's layout transform."""
         transform = assets["layout"][key]
         box = assets["bounds"][key]
         scale = transform["scale"]
-        width = max(2, round(canvas_w * scale))
-        height = max(2, round(canvas_h * scale))
-        x = round(box["x"] + transform["x"] - box["x"] * scale)
-        y = round(box["y"] + transform["y"] - box["y"] * scale)
+        return (max(2, round(canvas_w * scale)), max(2, round(canvas_h * scale)),
+                round(box["x"] + transform["x"] - box["x"] * scale), round(box["y"] + transform["y"] - box["y"] * scale))
+
+    def add_dim_lyrics() -> None:
+        """沉浸歌词 non-current lines: background-tinted text whose alpha is feathered per pixel
+        at the lyric area's edges. They are always blurred (2-10 px), so they are rendered at
+        half size and only the lyric area is scaled up and overlaid."""
+        transform, bounds = assets["layout"]["lyrics"], assets["bounds"]["lyrics"]
+        scale = transform["scale"]
+        bx, by, bw, bh = immersive["lyrics_box"]
+        # Lyric area in half-size pixels (even, inside the canvas).
+        left, top = max(0, int(bx // 2)), max(0, int(by // 2))
+        right, bottom = min(canvas_w // 2, int(-(-(bx + bw) // 2))), min(canvas_h // 2, int(-(-(by + bh) // 2)))
+        crop_w, crop_h = max(2, right - left), max(2, bottom - top)
+        out_w, out_h = max(2, round(crop_w * 2 * scale)), max(2, round(crop_h * 2 * scale))
+        x = round(bounds["x"] + transform["x"] + (left * 2 - bounds["x"]) * scale)
+        y = round(bounds["y"] + transform["y"] + (top * 2 - bounds["y"]) * scale)
+        canvas = f"color=c=black:s={canvas_w // 2}x{canvas_h // 2}:r={fps}:d={duration:.6f},format=rgb24"
+        fonts = ":fontsdir=fonts" if assets.get("fonts") else ""
+        crop = f"crop={crop_w}:{crop_h}:{left}:{top}"
+        graph.append(f"{canvas},ass=layout-lyrics-dim.ass{fonts},{crop}[dim_color]")
+        graph.append(f"{canvas},ass=layout-lyrics-dim-alpha.ass{fonts},{crop},format=gray[dim_alpha_raw]")
+        graph.append(f"[{inputs['lyrics_mask']}:v]scale={canvas_w // 2}:{canvas_h // 2}:flags=area,{crop},format=gray[dim_mask]")
+        graph.append("[dim_alpha_raw][dim_mask]blend=all_mode=multiply[dim_alpha]")
+        graph.append(f"[dim_color][dim_alpha]alphamerge,unpremultiply=inplace=1,format=rgba,"
+                     f"scale={out_w}:{out_h}:flags=bilinear[dim_layer]")
+        overlay("dim_layer", x, y)
+
+    def add_ass(key: str) -> None:
+        width, height, x, y = placement(key)
         # Render on opaque black twice (real colours, then all white) and rebuild straight
         # alpha: drawing on a transparent canvas would square the alpha of faded text.
         canvas = f"color=c=black:s={canvas_w}x{canvas_h}:r={fps}:d={duration:.6f},format=rgb24"
@@ -279,11 +344,18 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
             overlay("cover_video", px, py)
         if key in inputs:
             overlay(adapt(f"{inputs[key]}:v", key))
+        if key == "lyrics" and immersive:
+            add_dim_lyrics()
         if key in ("lyrics", "progress"):
             add_ass(key)
-    graph.append(f"[{state['current']}]format=yuv420p[v]")
+    pixel_format = "yuv420p10le" if ten_bit else "yuv420p"
+    graph.append(f"[{state['current']}]format={pixel_format}[v]")
+    # 沉浸歌词's large dark gradients get more bits: lower CRF, adaptive quantisation for dark flat areas.
+    quality = (["-crf", "16", "-x264-params", "aq-mode=3:aq-strength=1.0:deblock=-2,-2:psy-rd=1.0,0.15"]
+               if immersive else ["-crf", "18"])
+    profile = ["-profile:v", "high10"] if ten_bit else []
     cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", "1:a:0?",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-r", str(fps),
+            "-c:v", "libx264", "-preset", "veryfast", *quality, *profile, "-pix_fmt", pixel_format, "-r", str(fps),
             "-c:a", "aac", "-b:a", "192k", "-t", f"{duration:.6f}", "-movflags", "+faststart",
             "-progress", "pipe:1", "-nostats", str(path / "output.mp4")]
     return cmd

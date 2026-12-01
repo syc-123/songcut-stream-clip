@@ -344,9 +344,11 @@ def write_ass(project: dict, duration: float, path: Path, *, only: str | None = 
     header = ASS_HEADER.replace("{width}", str(width)).replace("{height}", str(height))
     if portrait.is_portrait(theme):
         events = []
-        if only != "lyrics":
+        if only not in ("lyrics", "lyrics-dim"):
             _add_portrait_progress(events, duration_cs, duration, theme, project)
-        if only != "progress":
+        if only == "lyrics-dim":   # 沉浸歌词: the non-current lines, a layer of their own
+            _add_portrait_lyrics(events, duration_cs, duration, theme, project, layer="dim")
+        elif only != "progress":
             _add_portrait_lyrics(events, duration_cs, duration, theme, project)
         path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
         return path
@@ -504,7 +506,7 @@ def _add_portrait_progress(events, duration_cs, duration, theme, project):
                   color, alpha, right=True, **style)
 
 
-def _add_portrait_lyrics(events, duration_cs, duration, theme, project):
+def _add_portrait_lyrics(events, duration_cs, duration, theme, project, layer="current"):
     lyrics = sorted(project.get("lyrics", []), key=lambda line: parse_time(line.get("time", 0)))
     times = [parse_time(line.get("time", 0)) for line in lyrics]
     end_of = lambda index: times[index + 1] if index + 1 < len(times) else duration
@@ -534,8 +536,9 @@ def _add_portrait_lyrics(events, duration_cs, duration, theme, project):
     L = portrait.lyric_frame(theme, box, sizes, options)
     active_font, idle_font, small = pil(L["activeSize"], True), pil(L["size"], True), pil(L["translationSize"])
     if not lyrics:
-        _text(events, 0, duration_cs, fit_text("导入歌词后，会在这里逐句显示", idle_font, L["width"]), L["x"],
-              L["focus"] + L["ascent"], L["size"], "#ffffff", .5, bold=True, family=family, clip=clip)
+        if layer != "dim":
+            _text(events, 0, duration_cs, fit_text("导入歌词后，会在这里逐句显示", idle_font, L["width"]), L["x"],
+                  L["focus"] + L["ascent"], L["size"], "#ffffff", .5, bold=True, family=family, clip=clip)
         return
     blocks = portrait.immersive_blocks(lyrics, parse_time, active_font.getlength, small.getlength, L)
     boundaries = {0, duration_cs}
@@ -545,37 +548,49 @@ def _add_portrait_lyrics(events, duration_cs, duration, theme, project):
             if 0 < sample < duration_cs:
                 boundaries.add(sample)
     ordered = sorted(boundaries)
+    # Two layers, like the preview: the current line, and the dim lines (background tint,
+    # blurred; FFmpeg feathers this layer's alpha at the lyric area's edges).
+    tint = "#%02x%02x%02x" % portrait.dim_tint(portrait.immersive_colors(project))
     for a_cs, b_cs in zip(ordered, ordered[1:]):
         current_layout = portrait.immersive_layout(blocks, a_cs / 100, duration, L)
         for block in current_layout["blocks"]:
             tops = [block["top"] + r * L["row"] for r in range(len(block["rows"]))]
             baselines = [top + L["ascent"] for top in tops]
-            if block["current"]:
-                px = L["activeSize"]
-                widths = [active_font.getlength(row) for row in block["rows"]]
+            translation_y = block["top"] + len(block["rows"]) * L["row"] + L["translationOffset"]
+            if layer == "dim":
+                dim = (1 - block["active"]) * block["dimAlpha"]
+                if dim <= .001:
+                    continue
+                # This layer is rendered at half size, where libass's \blur (in output pixels)
+                # would count double: halve it so it matches the full-size preview.
+                blur = block["blur"] / 2
                 for row, baseline in zip(block["rows"], baselines):
-                    _text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", .4 * block["alpha"],
-                          bold=True, family=family, clip=clip)
-                if block["alpha"] >= .999:
-                    _row_fill_events(events, a_cs, b_cs, block["rows"], widths, L["x"], baselines, tops, L["row"],
-                                     px, "#ffffff", True, family, block["time"], end_of(block["index"]), clip)
-                else:   # fading at the edge of the lyric area: draw the filled part statically
-                    for row, baseline, top, filled in zip(block["rows"], baselines, tops,
-                                                          portrait.row_fills(widths, block["fill"])):
-                        y0, y1 = max(top, clip[1]), min(top + L["row"], clip[3])
-                        if filled > 0 and y1 > y0:
-                            area = (L["x"], y0, round(min(L["x"] + filled, clip[2]), 1), y1)
-                            _fill_text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", bold=True,
-                                       family=family, clip_from=area, clip_to=area, t0_ms=0, t1_ms=0,
-                                       alpha=block["alpha"])
-            else:
-                for row, baseline in zip(block["rows"], baselines):
-                    _text(events, a_cs, b_cs, row, L["x"], baseline, L["size"], "#ffffff", block["alpha"], bold=True,
-                          family=family, blur=block["blur"], clip=clip)
+                    _text(events, a_cs, b_cs, row, L["x"], baseline, L["size"], tint, dim, bold=True,
+                          family=family, blur=blur, clip=clip)
+                if block["translation"]:
+                    _text(events, a_cs, b_cs, block["translation"], L["x"], translation_y, L["translationSize"], tint, dim,
+                          blur=blur, family=family, clip=clip)
+                continue
+            alpha = block["active"] * block["edge"]
+            if alpha <= .001:
+                continue
+            px = L["activeSize"]
+            widths = [active_font.getlength(row) for row in block["rows"]]
+            for row, baseline in zip(block["rows"], baselines):
+                _text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", .4 * alpha, bold=True, family=family, clip=clip)
+            if block["current"] and alpha >= .999:
+                _row_fill_events(events, a_cs, b_cs, block["rows"], widths, L["x"], baselines, tops, L["row"],
+                                 px, "#ffffff", True, family, block["time"], end_of(block["index"]), clip)
+            else:   # fading (edge of the area or cross-fade): the filled part is drawn statically
+                for row, baseline, top, filled in zip(block["rows"], baselines, tops, portrait.row_fills(widths, block["fill"])):
+                    y0, y1 = max(top, clip[1]), min(top + L["row"], clip[3])
+                    if filled > 0 and y1 > y0:
+                        area = (L["x"], y0, round(min(L["x"] + filled, clip[2]), 1), y1)
+                        _fill_text(events, a_cs, b_cs, row, L["x"], baseline, px, "#ffffff", bold=True, family=family,
+                                   clip_from=area, clip_to=area, t0_ms=0, t1_ms=0, alpha=alpha)
             if block["translation"]:
-                _text(events, a_cs, b_cs, block["translation"], L["x"],
-                      block["top"] + len(block["rows"]) * L["row"] + L["translationOffset"],
-                      L["translationSize"], "#ffffff", .7 * block["alpha"], blur=block["blur"], family=family, clip=clip)
+                _text(events, a_cs, b_cs, block["translation"], L["x"], translation_y, L["translationSize"], "#ffffff",
+                      .7 * alpha, family=family, clip=clip)
 
 
 def write_alpha_ass(source: Path, target: Path) -> Path:

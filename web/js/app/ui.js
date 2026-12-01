@@ -39,6 +39,9 @@ export function updateThemeControls() {
   // Record speed: 居中唱片 and 唱机 share the setting with 黑胶歌词.
   el["center-record-controls"].classList.toggle("hidden", !["center-record", "turntable-player"].includes(theme));
   el["center-record-title"].textContent = theme === "turntable-player" ? "唱机" : "居中唱片";
+  el["immersive-controls"].classList.toggle("hidden", theme !== "immersive-lyrics");
+  el["immersive-flow"].checked = state.project.immersiveFlow !== false;
+  el["immersive-10bit"].checked = state.project.immersive10bit === true;
   updateRecordSpeed("center-record");
   const portrait = window.SongcutPortrait.isPortrait(theme);
   el["canvas-eyebrow"].textContent = portrait ? "LIVE CANVAS / 9:16 竖屏" : "LIVE CANVAS / 16:9";

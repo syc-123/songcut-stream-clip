@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#e9e6dd">
   <title>歌切制作台</title>
-  <link rel="stylesheet" href="styles.css?v=20261130c">
-  <link rel="stylesheet" href="fonts/fonts.css?v=20261130c">
+  <link rel="stylesheet" href="styles.css?v=20261130i">
+  <link rel="stylesheet" href="fonts/fonts.css?v=20261130i">
 </head>
 <body>
   <header class="topbar">
@@ -176,6 +176,12 @@
           <input id="hydrogen-gradient-strength" type="range" min="0" max="1" step="0.01" value="1" aria-label="氢音背景渐变强度">
           <p class="field-note">左上角显示下方“主播 / 歌手”填写的名字；取色和背景设置会保存到 JSON，并用于导出。</p>
         </div>
+        <div id="immersive-controls" class="hydrogen-background-controls hidden">
+          <div class="visual-controls-heading"><strong>沉浸歌词背景</strong><span>颜色来自当前封面或视频取色</span></div>
+          <label class="layout-visible-label"><input id="immersive-flow" type="checkbox" checked>背景缓慢流动</label>
+          <label class="layout-visible-label"><input id="immersive-10bit" type="checkbox">10-bit 导出</label>
+          <p class="field-note">10-bit 视频的渐变最平滑，但部分播放器、手机和网页不支持；上传到会重新压缩的平台时，建议保持关闭。</p>
+        </div>
         <div id="center-record-controls" class="vinyl-background-controls hidden">
           <div class="visual-controls-heading"><strong id="center-record-title">居中唱片</strong><span>背景颜色来自当前封面或视频取色</span></div>
           <div class="vinyl-speed-control"><label for="center-record-speed">唱片转速 <output id="center-record-speed-value">40 秒/圈</output></label>
@@ -258,18 +264,18 @@
 
   <audio id="audio-source" preload="metadata"></audio>
   <video id="video-source" preload="metadata" playsinline></video>
-  <script src="js/lib/lyric-parser.js?v=20261130c"></script>
-  <script src="js/lib/video-frame.js?v=20261130c"></script>
-  <script src="js/lib/vinyl-theme.js?v=20261130c"></script>
-  <script src="js/lib/hydrogen-theme.js?v=20261130c"></script>
-  <script src="js/lib/center-record.js?v=20261130c"></script>
-  <script src="js/lib/portrait-themes.js?v=20261130c"></script>
-  <script src="js/lib/flow-text-cache.js?v=20261130c"></script>
-  <script src="js/lib/layout-presets.js?v=20261130c"></script>
-  <script src="js/lib/layout-editor.js?v=20261130c"></script>
-  <script src="js/lib/cover-styles.js?v=20261130c"></script>
-  <script src="js/lib/background-timing.js?v=20261130c"></script>
-  <script src="js/lib/lyric-contrast.js?v=20261130c"></script>
-  <script type="module" src="js/app/main.js?v=20261130c"></script>
+  <script src="js/lib/lyric-parser.js?v=20261130i"></script>
+  <script src="js/lib/video-frame.js?v=20261130i"></script>
+  <script src="js/lib/vinyl-theme.js?v=20261130i"></script>
+  <script src="js/lib/hydrogen-theme.js?v=20261130i"></script>
+  <script src="js/lib/center-record.js?v=20261130i"></script>
+  <script src="js/lib/portrait-themes.js?v=20261130i"></script>
+  <script src="js/lib/flow-text-cache.js?v=20261130i"></script>
+  <script src="js/lib/layout-presets.js?v=20261130i"></script>
+  <script src="js/lib/layout-editor.js?v=20261130i"></script>
+  <script src="js/lib/cover-styles.js?v=20261130i"></script>
+  <script src="js/lib/background-timing.js?v=20261130i"></script>
+  <script src="js/lib/lyric-contrast.js?v=20261130i"></script>
+  <script type="module" src="js/app/main.js?v=20261130i"></script>
 </body>
 </html>

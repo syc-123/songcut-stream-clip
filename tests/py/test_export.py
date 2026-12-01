@@ -61,6 +61,27 @@ class CommandTests(unittest.TestCase):
                     if theme in ("vinyl-player", "center-record"):
                         self.assertIn("rotate=2*PI*t/40", graph)
 
+    def test_immersive_export_options(self):
+        """沉浸歌词: 16-bit flowing field, stronger encoder settings, optional 10-bit output."""
+        for ten_bit, flow in ((False, True), (True, False)):
+            with self.subTest(ten_bit=ten_bit), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)
+                job = job_for(path, {"theme": "immersive-lyrics", "lyrics": LYRICS, "coverData": split_cover(),
+                                     "immersive10bit": ten_bit, "immersiveFlow": flow}, use_video=False)
+                command = build_command(job, "ffmpeg", export_fps(job), build_assets(job))
+                graph = graph_of(command)
+                self.assertIn("format=gbrp16le,geq=", graph)
+                self.assertEqual("*T" in graph, flow, "the field only moves when 背景流动 is on")
+                self.assertIn("layout-lyrics-dim.ass", graph)
+                self.assertEqual(command[command.index("-crf") + 1], "16")
+                self.assertIn("aq-mode=3", command[command.index("-x264-params") + 1])
+                self.assertEqual(command[command.index("-pix_fmt") + 1], "yuv420p10le" if ten_bit else "yuv420p")
+                self.assertEqual("-profile:v" in command, ten_bit)
+        with tempfile.TemporaryDirectory() as folder:
+            job = job_for(Path(folder), {"theme": "flow-player", "lyrics": LYRICS}, use_video=False)
+            command = build_command(job, "ffmpeg", export_fps(job), build_assets(job))
+            self.assertEqual(command[command.index("-crf") + 1], "18", "other themes keep their settings")
+
     def test_still_record_has_no_rotation(self):
         for theme in ("vinyl-player", "center-record", "turntable-player"):
             for speed, rotates in ((40, True), (0, False)):
@@ -201,6 +222,13 @@ class EndToEndTests(unittest.TestCase):
             background = make_media(root / "bg", video=True, duration=.5)
             output = self.render(root, "bg-flow", {"theme": "flow-player", "lyrics": LYRICS}, False, background)
             self.assertEqual(frame_at(output, .3).size, (1920, 1080))
+
+    def test_immersive_10bit_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.render(Path(folder), "ten", {"theme": "immersive-lyrics", "lyrics": LYRICS,
+                                                       "coverData": split_cover(), "immersive10bit": True}, False)
+            video = next(s for s in self.probe(output) if s["codec_type"] == "video")
+            self.assertEqual((video["pix_fmt"], video["profile"]), ("yuv420p10le", "High 10"))
 
     def test_immersive_word_fill_moves_over_time(self):
         with tempfile.TemporaryDirectory() as folder:
