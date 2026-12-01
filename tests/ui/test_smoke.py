@@ -152,6 +152,24 @@ class SmokeTests(unittest.TestCase):
                 self.assertEqual(settings, [False, True])
                 page.check("#immersive-flow")
                 page.uncheck("#immersive-10bit")
+                # The video (picture source here) is blurred behind the lyrics by default; it can be turned off.
+                self.assertTrue(page.is_checked("#immersive-video-backdrop"))
+                backdrop = "Array.from(preview.getContext('2d').getImageData(20, 1200, 1, 1).data.slice(0, 3))"
+                page.eval_on_selector("#immersive-backdrop-blur", "e => { e.value = 30; e.dispatchEvent(new Event('input')); }")
+                self.assertEqual(page.evaluate("window.SongcutStudio.project().immersiveBackdropBlur"), 30)
+                page.eval_on_selector("#seek", "e => { e.value = 0.5; e.dispatchEvent(new Event('input')); }")
+                page.wait_for_timeout(500)
+                # Headless Chromium may not decode this H.264 clip: compare pixels only if it can.
+                drawable = page.evaluate("""(() => { const c = document.createElement('canvas'); c.width = c.height = 8;
+                    const g = c.getContext('2d'); g.drawImage(document.getElementById('video-source'), 0, 0, 8, 8);
+                    return g.getImageData(4, 4, 1, 1).data[3] > 0; })()""")
+                with_video = page.evaluate(backdrop)
+                page.uncheck("#immersive-video-backdrop")
+                without_video = page.evaluate(backdrop)
+                if drawable:
+                    self.assertNotEqual(with_video, without_video)
+                self.assertFalse(page.evaluate("window.SongcutStudio.project().immersiveVideoBackdrop"))
+                page.check("#immersive-video-backdrop")
 
                 # Portrait free layout: the drag layer covers the tall canvas and moves the cover.
                 page.fill("#song-footer", "页脚测试")

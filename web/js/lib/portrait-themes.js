@@ -190,6 +190,12 @@
     return sum.map(value => value / weights * FLUID_SHADE);
   }
 
+  /** 沉浸歌词 background blur in px at full size (0-200, default 80). */
+  function backdropBlur(project) {
+    const value = Number(project?.immersiveBackdropBlur);
+    return Number.isFinite(value) ? Math.max(0, Math.min(200, Math.round(value))) : 80;
+  }
+
   /** Colour of non-current lyrics: the background's middle colour, lifted towards white. */
   function dimTint(colors) { return colors[1].map(value => Math.round(value + (255 - value) * 0.62)); }
 
@@ -202,7 +208,7 @@
 
   const api = { SIZE, PORTRAIT_THEMES, TURNTABLE, COVER_RADIUS, isPortrait, canvasSize, infoLayout, lyricFrame,
     progressLayout, controlsLayout, footerLayout, lineFill, activeLine, immersiveBlocks, immersiveLayout, rowFills, ease,
-    CROSSFADE, lyricsMask, FLUID_BLOBS, FLUID_SHADE, FLUID_SIZE, fluidColor, dimTint };
+    CROSSFADE, lyricsMask, FLUID_BLOBS, FLUID_SHADE, FLUID_SIZE, fluidColor, dimTint, backdropBlur };
   root.SongcutPortrait = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

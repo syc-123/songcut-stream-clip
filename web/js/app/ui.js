@@ -42,6 +42,9 @@ export function updateThemeControls() {
   el["immersive-controls"].classList.toggle("hidden", theme !== "immersive-lyrics");
   el["immersive-flow"].checked = state.project.immersiveFlow !== false;
   el["immersive-10bit"].checked = state.project.immersive10bit === true;
+  el["immersive-video-backdrop"].checked = state.project.immersiveVideoBackdrop !== false;
+  el["immersive-backdrop-blur"].value = String(window.SongcutPortrait.backdropBlur(state.project));
+  el["immersive-backdrop-blur-value"].textContent = String(window.SongcutPortrait.backdropBlur(state.project));
   updateRecordSpeed("center-record");
   const portrait = window.SongcutPortrait.isPortrait(theme);
   el["canvas-eyebrow"].textContent = portrait ? "LIVE CANVAS / 9:16 竖屏" : "LIVE CANVAS / 16:9";

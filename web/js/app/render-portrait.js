@@ -3,7 +3,7 @@
 // Every element is a free-layout group (web/layout-schema.json): drawn inside its area,
 // in its chosen font and text sizes, then moved / scaled by layout.drawGroup.
 
-import { ctx, coverFrame } from "./dom.js";
+import { ctx, coverFrame, video } from "./dom.js";
 import { state, mediaDuration, isPlaying, videoIsSelected } from "./state.js";
 import { sortedLyrics, parseTime, formatTime } from "./project.js";
 import { fitText, drawCover } from "./render-common.js";
@@ -56,9 +56,15 @@ const sizesOf = (project, id) => Object.fromEntries(Object.keys(layout.groups(pr
 const fontFor = (project, id, key, weight = 400, scale = 1) => layout.cssFont(project, id, key, weight, scale);
 const immersiveColors = project => hydrogenTheme.displayColors({ ...project, hydrogenAppearance: "dark" }).map(rgb);
 
-/** Cover image used for the blurred backdrop (none while the video is the picture source). */
-function backdropImage() {
-  return !videoIsSelected() && state.coverImage ? state.coverImage : null;
+/** Picture blurred behind everything: the playing video (when it is the picture source and
+ *  "用视频画面做模糊背景" is on) or the cover image. */
+function backdropSource(project) {
+  if (videoIsSelected()) {
+    return project.immersiveVideoBackdrop !== false && video.readyState >= 2 && video.videoWidth
+      ? { image: video, width: video.videoWidth, height: video.videoHeight, live: true } : null;
+  }
+  const image = state.coverImage;
+  return image ? { image, width: image.naturalWidth, height: image.naturalHeight, live: false } : null;
 }
 
 function drawImmersiveBackdrop(project, seconds) {
@@ -80,16 +86,20 @@ function drawImmersiveBackdrop(project, seconds) {
   ctx.save();
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
   ctx.drawImage(field, 0, 0, W, H);
-  const image = backdropImage();
-  if (image) {
-    const coverKey = `${image.src.length}:${image.src.slice(-64)}`;
+  const source = backdropSource(project);
+  if (source) {
+    const blur = P.backdropBlur(project);
+    const coverKey = source.live ? `video:${video.currentTime}:${blur}`
+      : `${source.image.src.length}:${source.image.src.slice(-64)}:${blur}`;
     if (coverKey !== blurredKey) {
       blurredKey = coverKey;
       const b = blurredCover.getContext("2d"), w = blurredCover.width, h = blurredCover.height;
-      const sw = image.naturalWidth, sh = image.naturalHeight, k = Math.max(w / sw, h / sh);
+      // Blurred at half size (blur / 2 px), drawn a little larger than the canvas so the
+      // blur has no see-through edges (the export blurs with clamped edges).
+      const pad = blur, k = Math.max((w + 2 * pad) / source.width, (h + 2 * pad) / source.height);
       b.clearRect(0, 0, w, h);
-      b.save(); b.filter = "blur(40px)";   // 80 px at full size
-      b.drawImage(image, (w - sw * k) / 2, (h - sh * k) / 2, sw * k, sh * k);
+      b.save(); b.filter = blur ? `blur(${blur / 2}px)` : "none";
+      b.drawImage(source.image, (w - source.width * k) / 2, (h - source.height * k) / 2, source.width * k, source.height * k);
       b.restore();
       b.globalCompositeOperation = "source-atop";   // darkened like the field (P.FLUID_SHADE)
       b.fillStyle = `rgba(0,0,0,${1 - P.FLUID_SHADE})`;

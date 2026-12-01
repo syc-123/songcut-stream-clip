@@ -94,6 +94,8 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
         immersive = {"geq": portrait.fluid_geq(portrait.immersive_colors(project), project.get("immersiveFlow") is not False),
                      "ten_bit": project.get("immersive10bit") is True,
                      "backdrop": renderer.background.getchannel("A").getbbox() is not None,
+                     "video_backdrop": bool(job["use_video"] and project.get("immersiveVideoBackdrop") is not False),
+                     "backdrop_blur": portrait.backdrop_blur(project),
                      "lyrics_box": lyrics_box}
 
     dynamic_cover = bool(layout["cover"]["visible"] and (job["use_video"] or theme in ROTATING_COVER))
@@ -229,11 +231,26 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         graph.append(f"color=c=black:s={fw}x{fh}:r={portrait.FLUID_FPS}:d={duration:.6f},format=gbrp16le,"
                      f"{immersive['geq']},scale={canvas_w}:{canvas_h}:flags=bicubic,"
                      + ("format=yuv444p10le" if ten_bit else "format=yuv444p,format=rgba") + f",fps={fps}[field]")
-        if immersive["backdrop"]:   # the blurred cover over the field
-            graph.append(f"[field][0:v]overlay=0:0:format={'yuv444p10' if ten_bit else 'auto'}[base0]")
+        overlay_fmt = "yuv444p10" if ten_bit else "auto"
+        if immersive["video_backdrop"]:
+            # The playing video, blurred at half size (blur / 2) and darkened like the field,
+            # 45 % over it: the same as the preview.
+            if assets["dynamic_cover"]:
+                graph.append("[1:v]split=2[backdrop_src][cover_src]")
+            else:
+                graph.append("[1:v]null[backdrop_src]")
+            half_w, half_h, blur = canvas_w // 2, canvas_h // 2, immersive["backdrop_blur"]
+            graph.append(f"[backdrop_src]tpad=stop_mode=clone:stop_duration={duration:.6f},fps={fps},"
+                         f"scale={half_w}:{half_h}:force_original_aspect_ratio=increase:flags=bilinear,crop={half_w}:{half_h},"
+                         + (f"gblur=sigma={blur / 2:g}," if blur else "")
+                         + f"scale={canvas_w}:{canvas_h}:flags=bilinear,format=rgba,"
+                         f"colorchannelmixer=rr={portrait.FLUID_SHADE}:gg={portrait.FLUID_SHADE}:bb={portrait.FLUID_SHADE}:aa=0.45[backdrop]")
+            graph.append(f"[field][backdrop]overlay=0:0:format={overlay_fmt}[base0]")
+        elif immersive["backdrop"]:   # the blurred cover over the field
+            graph.append(f"[field][0:v]overlay=0:0:format={overlay_fmt}[base0]")
         else:
             graph.append("[field]null[base0]")
-        if assets["dynamic_cover"] and job["use_video"]:
+        if assets["dynamic_cover"] and job["use_video"] and not immersive["video_backdrop"]:
             graph.append("[1:v]null[cover_src]")
     else:
         graph.append("[0:v]format=rgba[base0]")

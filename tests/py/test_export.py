@@ -82,6 +82,23 @@ class CommandTests(unittest.TestCase):
             command = build_command(job, "ffmpeg", export_fps(job), build_assets(job))
             self.assertEqual(command[command.index("-crf") + 1], "18", "other themes keep their settings")
 
+    def test_immersive_video_backdrop(self):
+        """Video source: the playing video, blurred by the chosen amount, under everything (optional)."""
+        cases = ((True, None, 80), (True, False, None), (True, 30, 30), (False, None, None))
+        for use_video, option, blur in cases:
+            with self.subTest(video=use_video, option=option), tempfile.TemporaryDirectory() as folder:
+                project = {"theme": "immersive-lyrics", "lyrics": LYRICS, "coverData": split_cover()}
+                if option is False:
+                    project["immersiveVideoBackdrop"] = False
+                elif option is not None:
+                    project["immersiveBackdropBlur"] = option
+                job = job_for(Path(folder), project, use_video=use_video)
+                graph = graph_of(build_command(job, "ffmpeg", export_fps(job), build_assets(job)))
+                self.assertEqual("[backdrop_src]" in graph, blur is not None)
+                if blur is not None:
+                    self.assertIn(f"gblur=sigma={blur / 2:g}", graph)
+                    self.assertIn("split=2[backdrop_src][cover_src]", graph, "the cover keeps showing the video")
+
     def test_still_record_has_no_rotation(self):
         for theme in ("vinyl-player", "center-record", "turntable-player"):
             for speed, rotates in ((40, True), (0, False)):
@@ -222,6 +239,15 @@ class EndToEndTests(unittest.TestCase):
             background = make_media(root / "bg", video=True, duration=.5)
             output = self.render(root, "bg-flow", {"theme": "flow-player", "lyrics": LYRICS}, False, background)
             self.assertEqual(frame_at(output, .3).size, (1920, 1080))
+
+    def test_immersive_video_backdrop_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = self.render(Path(folder), "vb", {"theme": "immersive-lyrics", "lyrics": LYRICS,
+                                                      "coverData": split_cover(), "immersiveBackdropBlur": 20}, True)
+            frame = frame_at(output, .5)
+            # The colour bars of the test video show through behind the lyrics (blurred, 45 %).
+            colours = {frame.getpixel((x, 1200)) for x in range(0, 1080, 60)}
+            self.assertGreater(len(colours), 6)
 
     def test_immersive_10bit_export(self):
         with tempfile.TemporaryDirectory() as folder:

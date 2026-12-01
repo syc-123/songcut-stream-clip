@@ -231,6 +231,15 @@ def fluid_geq(colors, flowing: bool) -> str:
     return "geq=" + ":".join(f"{name}='{expression}'" for name, expression in planes.items())
 
 
+def backdrop_blur(project: dict) -> int:
+    """沉浸歌词 background blur in px at full size (0-200, default 80); see backdropBlur."""
+    try:
+        value = float(project.get("immersiveBackdropBlur", 80))
+    except (TypeError, ValueError):
+        return 80
+    return max(0, min(200, round(value))) if math.isfinite(value) else 80
+
+
 def dim_tint(colors) -> tuple:
     """Colour of non-current lyrics: the background's middle colour, lifted towards white."""
     return tuple(round(value + (255 - value) * 0.62) for value in colors[1][:3])
@@ -272,9 +281,12 @@ def background(theme: str, project: dict, use_video: bool, cover) -> Image.Image
         # holds the blurred cover on top of it, darkened like the field, with a faint dither.
         image = Image.new("RGBA", (WIDTH, HEIGHT))
         if cover is not None and not use_video:
-            # The preview blurs a half-size copy by 40 px: 80 px at full size.
+            # Blurred at half size by blur / 2, like the preview (the video backdrop is FFmpeg's).
+            blur = backdrop_blur(project)
             small = ImageOps.fit(cover.convert("RGB"), (WIDTH // 2, HEIGHT // 2), Image.Resampling.LANCZOS)
-            blurred = small.filter(ImageFilter.GaussianBlur(40)).resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
+            if blur:
+                small = small.filter(ImageFilter.GaussianBlur(blur / 2))
+            blurred = small.resize((WIDTH, HEIGHT), Image.Resampling.BILINEAR)
             blurred = blurred.point(lambda value: value * FLUID_SHADE)
             noise = Image.effect_noise((WIDTH, HEIGHT), 0.7).point(lambda value: 128 + round((value - 128)))
             blurred = Image.merge("RGB", [ImageChops.add(band, noise, 1, -128) for band in blurred.split()])

@@ -261,6 +261,15 @@ function bindVinylSettings() {
     project().immersiveFlow = el["immersive-flow"].checked; drawPreview(); saveDraft();
   });
   el["immersive-10bit"].addEventListener("change", () => { project().immersive10bit = el["immersive-10bit"].checked; saveDraft(); });
+  el["immersive-video-backdrop"].addEventListener("change", () => {
+    project().immersiveVideoBackdrop = el["immersive-video-backdrop"].checked; drawPreview(); saveDraft();
+  });
+  el["immersive-backdrop-blur"].addEventListener("input", () => {
+    project().immersiveBackdropBlur = window.SongcutPortrait.backdropBlur({ immersiveBackdropBlur: el["immersive-backdrop-blur"].value });
+    el["immersive-backdrop-blur-value"].textContent = String(project().immersiveBackdropBlur);
+    drawPreview();
+  });
+  el["immersive-backdrop-blur"].addEventListener("change", saveDraft);
   for (const prefix of ["vinyl", "center-record"]) {
     const id = prefix + "-speed";
     el[id].addEventListener("input", () => {

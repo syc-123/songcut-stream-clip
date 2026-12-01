@@ -38,6 +38,9 @@ export function blankProject() {
     /** 沉浸歌词: slowly flowing background; 10-bit H.264 export. */
     immersiveFlow: true,
     immersive10bit: false,
+    /** 沉浸歌词: blur the playing video behind everything (video source); blur in px. */
+    immersiveVideoBackdrop: true,
+    immersiveBackdropBlur: 80,
     ...hydrogenTheme.normalizeSettings(),
     theme: DEFAULT_THEME
   };
@@ -91,6 +94,8 @@ export function normalizeProject(input) {
   base.cover = window.SongcutCover.normalizeCover(value.cover);
   base.immersiveFlow = value.immersiveFlow !== false;
   base.immersive10bit = value.immersive10bit === true;
+  base.immersiveVideoBackdrop = value.immersiveVideoBackdrop !== false;
+  base.immersiveBackdropBlur = window.SongcutPortrait.backdropBlur(value);
   return base;
 }
 

@@ -129,3 +129,10 @@ test('record speed 0 means 不旋转', () => {
   assert.equal(V.normalizeSecondsPerTurn(undefined), 40);
   assert.equal(V.rotationAngle(12.3, 0), 0);
 });
+
+test('background blur defaults to 80 px and stays within 0-200', () => {
+  assert.equal(P.backdropBlur({}), 80);
+  assert.equal(P.backdropBlur({ immersiveBackdropBlur: 0 }), 0);
+  assert.equal(P.backdropBlur({ immersiveBackdropBlur: 999 }), 200);
+  assert.equal(P.backdropBlur({ immersiveBackdropBlur: 'x' }), 80);
+});
