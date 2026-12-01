@@ -9,6 +9,7 @@ with or without a dynamic background (flow-player / vinyl-player).
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import time
@@ -173,20 +174,28 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
             "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups), "immersive": immersive}
 
 
+def export_threads() -> int:
+    """Threads for the filter graph and the source / background video decoders: one per CPU
+    core (2-16). The looped still images keep one decoder thread each: they are tiny to
+    decode, and per-input thread pools would only cost memory."""
+    return max(2, min(16, os.cpu_count() or 2))
+
+
 def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     path = Path(job["path"])
     project = job["project"]
     theme = theme_of(project)
     duration = job["duration"]
     canvas_w, canvas_h = canvas_size(theme)
+    threads = str(export_threads())
     loop = ["-loop", "1", "-framerate", str(fps), "-t", f"{duration:.6f}", "-threads", "1", "-i"]
-    cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", "1",
-           *loop, str(path / "layout-background.png"), "-threads", "1", "-i", str(job["source"])]
+    cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", threads,
+           *loop, str(path / "layout-background.png"), "-threads", threads, "-i", str(job["source"])]
     index = 2
     inputs = {}
     if job.get("background"):
         inputs["background_video"] = index; index += 1
-        cmd += ["-stream_loop", "-1", "-t", f"{duration:.6f}", "-threads", "1", "-i", str(job["background"])]
+        cmd += ["-stream_loop", "-1", "-t", f"{duration:.6f}", "-threads", threads, "-i", str(job["background"])]
     for group in assets.get("adaptive_groups", []):
         inputs["contrast_" + group] = index; index += 1
         cmd += ["-f", "rawvideo", "-pixel_format", "gray", "-video_size", "2x2", "-framerate", "5",

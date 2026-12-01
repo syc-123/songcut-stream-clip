@@ -99,6 +99,17 @@ class CommandTests(unittest.TestCase):
                     self.assertIn(f"gblur=sigma={blur / 2:g}", graph)
                     self.assertIn("split=2[backdrop_src][cover_src]", graph, "the cover keeps showing the video")
 
+    def test_compositing_uses_several_threads(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as folder:
+            job = job_for(Path(folder), {"theme": "flow-player", "lyrics": LYRICS}, use_video=False)
+            for cores, expected in ((None, "2"), (1, "2"), (8, "8"), (64, "16")):
+                with self.subTest(cores=cores), mock.patch("studio.export.os.cpu_count", return_value=cores):
+                    command = build_command(job, "ffmpeg", export_fps(job), build_assets(job))
+                    self.assertEqual(command[command.index("-filter_complex_threads") + 1], expected)
+                    source = command.index(str(job["source"]))
+                    self.assertEqual(command[source - 3:source], ["-threads", expected, "-i"], "the source decodes in parallel")
+
     def test_still_record_has_no_rotation(self):
         for theme in ("vinyl-player", "center-record", "turntable-player"):
             for speed, rotates in ((40, True), (0, False)):

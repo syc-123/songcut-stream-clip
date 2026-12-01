@@ -108,6 +108,10 @@ HTTP 接口见 `studio/server.py` 顶部注释。
 
 字体列表来自 `GET /api/fonts`（`common.system_fonts()` 扫描 Windows 字体目录）。导出时把选中的字体文件复制到任务目录的 `fonts/`，通过 `ass=...:fontsdir=fonts` 交给 libass。
 
+## 导出的线程
+
+FFmpeg 的滤镜图（`-filter_complex_threads`）和源视频 / 背景视频的解码按 CPU 核心数开线程（`export.export_threads()`，2–16）。逐帧重复读取的静态 PNG 输入仍然各用 1 个解码线程：它们解码很快，每个输入一个线程池只会多占内存。字幕（libass）渲染和滤镜之间的串行部分本身不能并行，所以提速不会和核心数成正比。多线程不改变输出：改动前后导出的视频逐帧完全相同。
+
 ## 沉浸歌词的背景和歌词层
 
 - 背景是缓慢流动的色块（`fluidColor` / `fluid_color`，参数在 `FLUID_BLOBS`）。导出时 FFmpeg 用 `geq` 在 45×80、15 fps、16 位精度下算出同一个公式（`portrait.fluid_geq`，有测试逐像素比对），放大后转成 YUV 时自动抖动。注意：16 位转 RGB **不会**抖动，所以 8 位流程是 `gbrp16 → yuv444p → rgba`。预览则在小画布上算同一公式，再叠一层零均值的细噪点。
