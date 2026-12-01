@@ -142,10 +142,22 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
 
     # Pre-combine consecutive still layers once, keeping their order. The animated
     # cover, the ASS overlays and contrast-adaptive groups stay at their own depth.
+    # Still layers below every moving element go straight into the background image when
+    # the background is that still image.
+    static_base = not (theme == "immersive-lyrics" or job.get("background")
+                       or (theme == "flow-player" and job["use_video"]))
+    background = renderer.background.convert("RGBA") if static_base else None
+    state = {"moving_seen": False}
     batches, pending = {}, []
 
     def flush():
         if not pending:
+            return
+        if background is not None and not state["moving_seen"]:
+            for item in pending:
+                with Image.open(path / layers[item]) as layer:
+                    background.alpha_composite(layer.convert("RGBA"))
+            pending.clear()
             return
         if len(pending) == 1:
             batches[pending[0]] = layers[pending[0]]
@@ -164,13 +176,38 @@ def build_assets(job: dict, contrast: list[float] | None = None) -> dict:
             continue
         if (key == "cover" and dynamic_cover) or key in adaptive_groups or key in ("lyrics", "progress"):
             flush()
+            state["moving_seen"] = True
         if key in layers:
             pending.append(key)
         if key == "progress" or key in adaptive_groups:
             flush()
     flush()
+    if background is not None:
+        background.save(path / "layout-background.png")
+
+    # Each still layer keeps only the rectangle that has content (plus a margin, on even
+    # pixels so chroma subsampling lines up), overlaid at its place; empty ones are dropped.
+    # Contrast-adaptive layers stay full size: their brightness mask is full size.
+    offsets = {}
+    canvas_w, canvas_h = canvas_size(theme)
+    for key, name in list(batches.items()):
+        if key in adaptive_groups:
+            continue
+        with Image.open(path / name) as image:
+            content = image.getchannel("A").getbbox() if image.mode == "RGBA" else (0, 0, *image.size)
+            if content is None:
+                del batches[key]
+                continue
+            left, top = max(0, (content[0] - 8) // 2 * 2), max(0, (content[1] - 8) // 2 * 2)
+            right, bottom = min(canvas_w, -(-(content[2] + 8) // 2) * 2), min(canvas_h, -(-(content[3] + 8) // 2) * 2)
+            if (left, top, right, bottom) != (0, 0, canvas_w, canvas_h):
+                cropped = image.crop((left, top, right, bottom))
+                name = name.replace(".png", "-crop.png")
+                cropped.save(path / name)
+                batches[key] = name
+        offsets[key] = (left, top)
     fonts = copy_fonts(project, layout, path / "fonts")
-    return {"layout": layout, "bounds": bounds, "layers": batches, "cover_box": box, "fonts": fonts,
+    return {"layout": layout, "bounds": bounds, "layers": batches, "offsets": offsets, "cover_box": box, "fonts": fonts,
             "dynamic_cover": dynamic_cover, "adaptive_groups": list(adaptive_groups), "immersive": immersive}
 
 
@@ -188,9 +225,17 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
     duration = job["duration"]
     canvas_w, canvas_h = canvas_size(theme)
     threads = str(export_threads())
-    loop = ["-loop", "1", "-framerate", str(fps), "-t", f"{duration:.6f}", "-threads", "1", "-i"]
+    # Still images are read as one frame and decoded once: overlays repeat that frame
+    # (eof_action=repeat), and hold() turns it into a stream where one is needed.
+    still = ["-threads", "1", "-i"]
+    # Exception: with a video source the still background stays a looped image input.
+    # Built from one frame with hold(), the ASS layers came out one frame early at 60 fps
+    # (frame-by-frame comparison with the previous export), so this case keeps the old way.
+    looped_base = job["use_video"] and not job.get("background") and theme not in ("flow-player", "immersive-lyrics")
+    base_input = (["-loop", "1", "-framerate", str(fps), "-t", f"{duration:.6f}", "-threads", "1", "-i"]
+                  if looped_base else still)
     cmd = [str(ffmpeg), "-hide_banner", "-loglevel", "error", "-y", "-filter_complex_threads", threads,
-           *loop, str(path / "layout-background.png"), "-threads", threads, "-i", str(job["source"])]
+           *base_input, str(path / "layout-background.png"), "-threads", threads, "-i", str(job["source"])]
     index = 2
     inputs = {}
     if job.get("background"):
@@ -202,20 +247,28 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
                 "-i", str(path / f"layout-contrast-{group}.raw")]
     for key, name in assets["layers"].items():
         inputs[key] = index; index += 1
-        cmd += [*loop, str(path / name)]
+        cmd += [*still, str(path / name)]
     immersive = assets.get("immersive")
     ten_bit = bool(immersive and immersive["ten_bit"])
     if immersive:
         inputs["lyrics_mask"] = index; index += 1
-        cmd += [*loop, str(path / "layout-lyrics-mask.png")]
+        cmd += [*still, str(path / "layout-lyrics-mask.png")]
     if assets["dynamic_cover"]:
         inputs["mask"] = index; index += 1
-        cmd += [*loop, str(path / "layout-cover-mask.png")]
+        cmd += [*still, str(path / "layout-cover-mask.png")]
         if not job["use_video"]:
             inputs["cover_source"] = index; index += 1
-            cmd += [*loop, str(path / "layout-cover-source.png")]
+            cmd += [*still, str(path / "layout-cover-source.png")]
 
     graph = []
+
+    def hold(index: int, pixel_format: str) -> str:
+        """A one-frame still input as a full-length stream at the export frame rate
+        (converted once, then the same frame repeated)."""
+        # settb first: a PNG's own time base (1/25) cannot hold 1/30 or 1/60 s steps.
+        return (f"[{index}:v]format={pixel_format},loop=loop=-1:size=1,settb=1/{fps},setpts=N,"
+                f"trim=duration={duration:.6f}")
+
     if theme in ("flow-player", "vinyl-player") and job.get("background"):
         radius = background_blur(project)
         blur_filter = f",gblur=sigma={radius:g}" if radius else ""
@@ -262,7 +315,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
         if assets["dynamic_cover"] and job["use_video"] and not immersive["video_backdrop"]:
             graph.append("[1:v]null[cover_src]")
     else:
-        graph.append("[0:v]format=rgba[base0]")
+        graph.append("[0:v]format=rgba[base0]" if looped_base else hold(0, "rgba") + "[base0]")
         if assets["dynamic_cover"] and job["use_video"]:
             graph.append("[1:v]null[cover_src]")
 
@@ -356,7 +409,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
                              f"scale={side}:{side}:flags=lanczos,crop={width}:{height}:{(side - width) // 2}:{(side - height) // 2},"
                              f"format=rgb24[cover_pixels]")
             else:
-                graph.append(f"[{inputs['cover_source']}:v]format=rgb24[cover_pixels]")
+                graph.append(hold(inputs["cover_source"], "rgb24") + "[cover_pixels]")
             src = "cover_pixels"
             period = vinyl_seconds_per_turn(project.get("vinylSecondsPerTurn"))
             if theme in ROTATING_COVER and period:
@@ -369,7 +422,7 @@ def build_command(job: dict, ffmpeg: str, fps: int, assets: dict) -> list[str]:
             py = round(bounds["y"] + transform["y"] + (y - bounds["y"]) * transform["scale"])
             overlay("cover_video", px, py)
         if key in inputs:
-            overlay(adapt(f"{inputs[key]}:v", key))
+            overlay(adapt(f"{inputs[key]}:v", key), *assets.get("offsets", {}).get(key, (0, 0)))
         if key == "lyrics" and immersive:
             add_dim_lyrics()
         if key in ("lyrics", "progress"):

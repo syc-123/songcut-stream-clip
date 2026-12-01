@@ -99,6 +99,28 @@ class CommandTests(unittest.TestCase):
                     self.assertIn(f"gblur=sigma={blur / 2:g}", graph)
                     self.assertIn("split=2[backdrop_src][cover_src]", graph, "the cover keeps showing the video")
 
+    def test_still_layers_are_cropped_merged_and_decoded_once(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            job = job_for(path, {"theme": "vinyl-player", "lyrics": LYRICS, "footer": "页脚"}, use_video=False)
+            assets = build_assets(job)
+            command = build_command(job, "ffmpeg", export_fps(job), assets)
+            self.assertNotIn("-loop", command, "still images are read once, not every frame")
+            self.assertIn("loop=loop=-1:size=1,settb=1/30,setpts=N", graph_of(command))
+            for key, name in assets["layers"].items():
+                with Image.open(path / name) as image:
+                    self.assertLess(image.size[0] * image.size[1], 1920 * 1080, f"{key} is cropped to its content")
+                    x, y = assets["offsets"][key]
+                    self.assertEqual((x % 2, y % 2, image.size[0] % 2, image.size[1] % 2), (0, 0, 0, 0))
+                self.assertIn(f"overlay={x}:{y}:", graph_of(command))
+            # Still layers below every moving element are part of the background image.
+            self.assertNotIn("arm", assets["layers"])
+        with tempfile.TemporaryDirectory() as folder:
+            job = job_for(Path(folder), {"theme": "vinyl-player", "lyrics": LYRICS}, use_video=True)
+            command = build_command(job, "ffmpeg", export_fps(job), build_assets(job))
+            self.assertEqual(command.count("-loop"), 1, "video source: the background stays a looped input")
+
     def test_compositing_uses_several_threads(self):
         from unittest import mock
         with tempfile.TemporaryDirectory() as folder:
